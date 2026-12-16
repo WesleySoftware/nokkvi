@@ -143,6 +143,16 @@ pub struct InterfaceSettingsData {
     pub player_bar_menu_modes: Vec<String>,
     /// Show Active Mode Buttons toggle.
     pub player_bar_show_active_modes: bool,
+    /// Over the Cover toggle.
+    pub player_bar_over_cover: bool,
+    /// Over the Cover Style label (Card / Bar).
+    pub player_bar_over_cover_style: Cow<'static, str>,
+    /// Card Surface label (Tinted / Theme).
+    pub player_bar_card_surface: Cow<'static, str>,
+    /// Card Position label (Top / Middle / Bottom).
+    pub player_bar_card_position: Cow<'static, str>,
+    /// Over the Cover's Auto-Hide toggle.
+    pub player_bar_over_cover_auto_hide: bool,
     /// Lock Pane Sizes toggle.
     pub lock_pane_sizes: bool,
     /// App Menu Button at End toggle.
@@ -174,6 +184,8 @@ pub struct InterfaceSettingsData {
     pub cover_pane_fit: Cow<'static, str>,
     /// Theater Cover Fit label (Native / Crop to Fill / Stretch).
     pub theater_cover_fit: Cow<'static, str>,
+    /// Extend Cover Edges toggle.
+    pub cover_extend_edges: bool,
     /// Theater Controls label (Auto-hide / Always shown / Always hidden).
     pub theater_controls: Cow<'static, str>,
     /// Theater Fills the Screen toggle.
@@ -215,6 +227,11 @@ impl InterfaceSettingsData {
             nav_hidden_items: live.nav_hidden_items.clone(),
             player_bar_menu_modes: live.player_bar_menu_modes.clone(),
             player_bar_show_active_modes: live.player_bar_show_active_modes,
+            player_bar_over_cover: live.player_bar_over_cover,
+            player_bar_over_cover_style: live.player_bar_over_cover_style.as_label().into(),
+            player_bar_card_surface: live.player_bar_card_surface.as_label().into(),
+            player_bar_card_position: live.player_bar_card_position.as_label().into(),
+            player_bar_over_cover_auto_hide: live.player_bar_over_cover_auto_hide,
             lock_pane_sizes: live.lock_pane_sizes,
             nav_menu_at_end: live.nav_menu_at_end,
             scrollbar_visibility: live.scrollbar_visibility.as_label().into(),
@@ -237,6 +254,7 @@ impl InterfaceSettingsData {
             artwork_cover: live.artwork_cover.as_label().into(),
             cover_pane_fit: live.cover_pane_fit.as_label().into(),
             theater_cover_fit: live.theater_cover_fit.as_label().into(),
+            cover_extend_edges: live.cover_extend_edges,
             theater_controls: live.theater_controls.as_label().into(),
             theater_window_fullscreen: live.theater_window_fullscreen,
             artwork_auto_max_pct: f64::from(live.artwork_auto_max_pct),
@@ -273,6 +291,11 @@ impl Default for InterfaceSettingsData {
             nav_hidden_items: Vec::new(),
             player_bar_menu_modes: Vec::new(),
             player_bar_show_active_modes: false,
+            player_bar_over_cover: false,
+            player_bar_over_cover_style: Cow::Borrowed("test-default"),
+            player_bar_card_surface: Cow::Borrowed("test-default"),
+            player_bar_card_position: Cow::Borrowed("test-default"),
+            player_bar_over_cover_auto_hide: true,
             lock_pane_sizes: false,
             nav_menu_at_end: false,
             scrollbar_visibility: Cow::Borrowed("test-default"),
@@ -295,6 +318,7 @@ impl Default for InterfaceSettingsData {
             artwork_cover: Cow::Borrowed("test-default"),
             cover_pane_fit: Cow::Borrowed("test-default"),
             theater_cover_fit: Cow::Borrowed("test-default"),
+            cover_extend_edges: true,
             theater_controls: Cow::Borrowed("test-default"),
             theater_window_fullscreen: false,
             artwork_auto_max_pct: 0.0,

@@ -6,15 +6,16 @@ use crate::{
         hotkey_config::HotkeyConfig,
         player_settings::{
             ArtworkColumnMode, ArtworkCover, ArtworkResolution, ArtworkStretchFit, BitPerfectMode,
-            CollapsedAppearance, CoverPaneFit, CrossfadeCurve, EnterBehavior, FadeOnSkip, IconSet,
-            LibraryPageSize, LyricsAlignment, LyricsBackdropBlur, LyricsMode, LyricsOtherLines,
-            LyricsWordHighlight, NavDisplayMode, NavLayout, NormalizationLevel, PlayerBarStyle,
-            RatingReminderTrigger, RoundedMode, ScrollbarVisibility, SeekbarStyle, SlotRowHeight,
-            SongChangeNotification, StreamFormat, StreamMaxBitrate, StripClickAction,
-            StripSeparator, TheaterControls, ToolbarStyle, TrackArtwork, TrackInfoDisplay,
-            VerboseConfig, VisualizationMode, VolumeNormalizationMode,
-            deserialize_bit_perfect_with_bool_compat, deserialize_rounded_mode_with_bool_compat,
-            deserialize_string_list_lenient, deserialize_verbose_config_with_bool_compat,
+            CollapsedAppearance, CoverCardPosition, CoverCardSurface, CoverPaneFit, CrossfadeCurve,
+            EnterBehavior, FadeOnSkip, IconSet, LibraryPageSize, LyricsAlignment,
+            LyricsBackdropBlur, LyricsMode, LyricsOtherLines, LyricsWordHighlight, NavDisplayMode,
+            NavLayout, NormalizationLevel, OverCoverStyle, PlayerBarStyle, RatingReminderTrigger,
+            RoundedMode, ScrollbarVisibility, SeekbarStyle, SlotRowHeight, SongChangeNotification,
+            StreamFormat, StreamMaxBitrate, StripClickAction, StripSeparator, TheaterControls,
+            ToolbarStyle, TrackArtwork, TrackInfoDisplay, VerboseConfig, VisualizationMode,
+            VolumeNormalizationMode, deserialize_bit_perfect_with_bool_compat,
+            deserialize_rounded_mode_with_bool_compat, deserialize_string_list_lenient,
+            deserialize_verbose_config_with_bool_compat,
         },
         queue::{QueueSortPreferences, SortPreferences},
         queue_sort_mode::QueueSortMode,
@@ -155,6 +156,29 @@ crate::player_settings_schema! {
     /// menu).
     #[serde(default)]
     same player_bar_show_active_modes: bool = false,
+    /// Whether the player bar leaves its dock and shows over the cover
+    /// while a cover that can host it is on screen (Over the Cover,
+    /// default: false, the bar stays docked).
+    #[serde(default)]
+    same player_bar_over_cover: bool = false,
+    /// What Over the Cover draws over the cover: a card inset over it, or
+    /// the player bar itself across its bottom (default: Card).
+    #[serde(default)]
+    same player_bar_over_cover_style: OverCoverStyle = OverCoverStyle::default(),
+    /// What the Over the Cover card is drawn on: the cover's main colour,
+    /// toned for the theme's text, or the theme's raised surface (default:
+    /// Tinted).
+    #[serde(default)]
+    same player_bar_card_surface: CoverCardSurface = CoverCardSurface::default(),
+    /// Where the Over the Cover card sits on its cover: along the top edge,
+    /// across the middle or along the bottom edge (default: Bottom).
+    #[serde(default)]
+    same player_bar_card_position: CoverCardPosition = CoverCardPosition::default(),
+    /// Whether the Over the Cover card (or bar) slides away once the pointer
+    /// rests or leaves its cover (default: true). Off, it stays up while it
+    /// sits on a cover; floating, it still slides away.
+    #[serde(default = "default_true")]
+    same player_bar_over_cover_auto_hide: bool = true,
     /// Whether the plain number keys open the tab in that place of the order
     /// shown, like workspace keys, instead of a fixed view (default: false).
     #[serde(default)]
@@ -524,6 +548,10 @@ crate::player_settings_schema! {
     /// How Theater Mode sizes the cover (Native / Crop to Fill / Stretch).
     #[serde(default)]
     same theater_cover_fit: CoverPaneFit = CoverPaneFit::default(),
+    /// Whether a cover at Native Shape (a cover pane, Theater Mode) has its
+    /// outer edges stretched across the backdrop beside it (default: true).
+    #[serde(default = "default_true")]
+    same cover_extend_edges: bool = true,
     /// How Theater Mode shows the player bar (auto-hide / always / never).
     #[serde(default)]
     same theater_controls: TheaterControls = TheaterControls::default(),

@@ -33,6 +33,7 @@ struct ThemeGuard {
     _lock: parking_lot::MutexGuard<'static, ()>,
     cover_fit: CoverPaneFit,
     cover: ArtworkCover,
+    extend_edges: bool,
     strip: StripLook,
 }
 
@@ -78,6 +79,7 @@ impl ThemeGuard {
             _lock: crate::theme::THEME_MODE_LOCK.lock(),
             cover_fit: crate::theme::cover_pane_fit(),
             cover: crate::theme::artwork_cover(),
+            extend_edges: crate::theme::cover_extend_edges(),
             strip: StripLook::live(),
         }
     }
@@ -87,13 +89,14 @@ impl Drop for ThemeGuard {
     fn drop(&mut self) {
         crate::theme::set_cover_pane_fit(self.cover_fit);
         crate::theme::set_artwork_cover(self.cover);
+        crate::theme::set_cover_extend_edges(self.extend_edges);
         self.strip.apply();
     }
 }
 
 /// A panel menu as text, one line per row: `---` for a divider, `# Title`
 /// for a group's title, `[x]` / `[ ]` for a check row.
-fn lines(entries: &[PanelMenuEntry<Message>]) -> Vec<String> {
+pub(super) fn lines(entries: &[PanelMenuEntry<Message>]) -> Vec<String> {
     let mut lines = Vec::new();
     for entry in entries {
         match entry.lead {
@@ -343,6 +346,11 @@ fn the_cover_panes_keep_their_fit_rows_and_gain_the_reset() {
 /// An app on the Home screen showing the pane layout `spec`.
 fn app_showing(spec: &str) -> crate::Nokkvi {
     let mut app = test_app();
+    // These menus are the panes' own rows: the Bar style's 560 px floor keeps
+    // the door-in Player Bar row off the narrow panes they lay out (the
+    // Card style's, which takes a 260 px cover, is `bar_over_cover.rs`').
+    app.settings.player_bar_over_cover_style =
+        nokkvi_data::types::player_settings::OverCoverStyle::Bar;
     app.screen = crate::Screen::Home;
     app.current_view = crate::View::Albums;
     app.sync_main_view();
@@ -384,6 +392,14 @@ fn over_the_cover(lyrics: Option<bool>, visualizer: Option<bool>) -> Vec<String>
     rows
 }
 
+/// [`over_the_cover`] on a Now Playing pane the player bar would sit on
+/// with Over the Cover on (off by default): its row follows the layers.
+fn np_over_the_cover(lyrics: Option<bool>, visualizer: Option<bool>) -> Vec<String> {
+    let mut rows = over_the_cover(lyrics, visualizer);
+    rows.push("[ ] Player Bar".to_string());
+    rows
+}
+
 /// The visualizer's modes on a cover pane's menu, `checked` ticked.
 fn visualizer_modes(checked: &str) -> Vec<String> {
     menu(&[
@@ -411,7 +427,7 @@ fn now_playing_lists_the_layers_it_would_draw() {
         now_playing_menu_in("row(50, main, now-playing)"),
         menu(&[
             &fit,
-            &over_the_cover(Some(true), Some(true)),
+            &np_over_the_cover(Some(true), Some(true)),
             &modes,
             &reset
         ])
@@ -419,29 +435,30 @@ fn now_playing_lists_the_layers_it_would_draw() {
     // A Lyrics pane has the lyrics.
     assert_eq!(
         now_playing_menu_in("row(50, main, col(50, now-playing, lyrics))"),
-        menu(&[&fit, &over_the_cover(None, Some(true)), &modes, &reset])
+        menu(&[&fit, &np_over_the_cover(None, Some(true)), &modes, &reset])
     );
     // A Visualizer pane has the visualizer.
     assert_eq!(
         now_playing_menu_in("row(50, main, col(50, now-playing, visualizer))"),
-        menu(&[&fit, &over_the_cover(Some(true), None), &reset])
+        menu(&[&fit, &np_over_the_cover(Some(true), None), &reset])
     );
-    // Both have panes of their own: the cover's fit alone.
+    // Both have panes of their own: the cover's fit, and the player bar
+    // it would host.
     assert_eq!(
         now_playing_menu_in("row(50, main, col(30, now-playing, col(50, lyrics, visualizer)))"),
-        menu(&[&fit, &reset])
+        menu(&[&fit, &np_over_the_cover(None, None), &reset])
     );
     // Left off, a layer's row stays, unticked; the modes go with the
     // visualizer.
     assert_eq!(
         now_playing_menu_in("row(50, main, now-playing:lyrics)"),
-        menu(&[&fit, &over_the_cover(Some(true), Some(false)), &reset])
+        menu(&[&fit, &np_over_the_cover(Some(true), Some(false)), &reset])
     );
     assert_eq!(
         now_playing_menu_in("row(50, main, now-playing:visualizer)"),
         menu(&[
             &fit,
-            &over_the_cover(Some(false), Some(true)),
+            &np_over_the_cover(Some(false), Some(true)),
             &modes,
             &reset
         ])
@@ -457,7 +474,7 @@ fn now_playing_lists_its_layers_with_the_cover_hidden() {
         now_playing_menu_in("row(50, main, now-playing)"),
         menu(&[
             &text(&["Enter Theater Mode"]),
-            &over_the_cover(Some(true), Some(true)),
+            &np_over_the_cover(Some(true), Some(true)),
             &visualizer_modes("Scope"),
             &text(&["---", RESET]),
         ])
@@ -527,7 +544,7 @@ fn now_playing_as_the_cover_alone_ignores_the_cover_hide() {
         lines(&app.playing_panel_menu(PlayingSurface::NowPlaying, false)),
         menu(&[
             &text(NOW_PLAYING_FIT),
-            &over_the_cover(Some(false), Some(false)),
+            &np_over_the_cover(Some(false), Some(false)),
             &text(&["---", RESET])
         ])
     );
@@ -659,8 +676,10 @@ fn now_playings_reset_gives_the_pane_its_layers_back() {
         app.pane_menu_settings(PanelKind::NowPlaying),
         [
             PaneSetting::CoverFit,
+            PaneSetting::CoverExtendEdges,
             layer(PlayingLayer::Lyrics),
             layer(PlayingLayer::Visualizer),
+            PaneSetting::BarOverCover,
             PaneSetting::VisualizerMode
         ]
     );
@@ -721,12 +740,16 @@ fn now_playings_reset_gives_the_pane_its_layers_back() {
 
 /// The Over the Cover rows alone have a default, so a menu listing only
 /// them (the cover hidden, the visualizer in a pane of its own) still ends
-/// with Reset to Defaults.
+/// with Reset to Defaults. The panes are narrower than the lifted bar, so
+/// no Player Bar row (a default of its own) is listed beside the layer's.
 #[test]
 fn now_playing_lists_the_reset_with_only_its_lyrics_row() {
     let _theme = ThemeGuard::take();
     crate::theme::set_artwork_cover(ArtworkCover::HideEverywhere);
-    let app = app_showing("row(50, main, col(50, now-playing, visualizer))");
+    let mut app = app_showing("row(80, main, col(50, now-playing, visualizer))");
+    let _ = app.handle_window_resized(1920.0, 1080.0);
+    let _ = app.settle_pane_layout();
+    assert_eq!(app.bar_would_host(), None);
     assert_eq!(
         app.pane_menu_settings(PanelKind::NowPlaying),
         [PaneSetting::PaneLayer(
@@ -738,7 +761,7 @@ fn now_playing_lists_the_reset_with_only_its_lyrics_row() {
         lines(&app.playing_panel_menu(PlayingSurface::NowPlaying, false)),
         menu(&[
             &text(&["Enter Theater Mode"]),
-            &over_the_cover(Some(true), None),
+            &text(&["---", "# Over the Cover", "[x] Lyrics"]),
             &text(&["---", RESET]),
         ])
     );
@@ -755,12 +778,11 @@ const BROWSING_ART: &str = "row(40, browsing-art, main)";
 /// rows and the pane's settings; showing the playing song, the playing
 /// panel's menu.
 fn browsing_art_menu(app: &crate::Nokkvi) -> Vec<String> {
-    use crate::{state::ArtSubject, widgets::base_slot_list_layout::PanelShape};
+    use crate::state::ArtSubject;
     match app.artwork_pane_subject() {
         Some(ArtSubject::View(view)) => {
-            let shape = PanelShape::CoverPane(crate::theme::cover_pane_fit());
             let parts = app
-                .artwork_view_parts(view, shape)
+                .artwork_view_parts(view, app.cover_pane_shape())
                 .expect("a library view has a panel");
             lines(&app.artwork_pane_view_menu(view, parts.menu))
         }
@@ -998,16 +1020,20 @@ fn theaters_menu_lists_its_cover_fit_and_no_pane_settings() {
     crate::theme::set_artwork_cover(ArtworkCover::Show);
     let theater_fit = crate::theme::theater_cover_fit();
     crate::theme::set_theater_cover_fit(nokkvi_data::types::player_settings::CoverPaneFit::Native);
+    crate::theme::set_cover_extend_edges(true);
     let mut app = test_app();
     // Non-default values everywhere: none of them may add a row.
     app.settings.lyrics_alignment = LyricsAlignment::Left;
     app.settings.visualization_mode = VisualizationMode::Scope;
+    // At Native Shape, Extend Cover Edges after the fit.
     let fit = [
         "---",
         "# Cover Fit",
         "[x] Native Shape",
         "[ ] Crop to Fill",
         "[ ] Stretch to Fill",
+        "---",
+        "[x] Extend Cover Edges",
     ];
 
     let plain = lines(&app.playing_panel_menu(PlayingSurface::Theater, true));
@@ -1034,6 +1060,216 @@ fn theaters_menu_lists_its_cover_fit_and_no_pane_settings() {
         ]
         .concat()
     );
+}
+
+/// Native Shape leaves backdrop beside the cover, which Extend Cover Edges
+/// fills: a cover pane lists the toggle right after its fit while the fit
+/// is Native, and not under Crop to Fill or Stretch to Fill, where the cover
+/// fills the pane and nothing is beside it.
+#[test]
+fn a_native_cover_pane_lists_extend_cover_edges_after_its_fit() {
+    let _theme = ThemeGuard::take();
+    crate::theme::set_artwork_cover(ArtworkCover::Show);
+    crate::theme::set_cover_pane_fit(CoverPaneFit::Native);
+    crate::theme::set_cover_extend_edges(true);
+    let app = test_app();
+    let menu =
+        |app: &crate::Nokkvi| lines(&app.playing_panel_menu(PlayingSurface::NowPlaying, false));
+
+    assert_eq!(
+        menu(&app),
+        text(&[
+            "Enter Theater Mode",
+            "---",
+            "# Cover Fit",
+            "[x] Native Shape",
+            "[ ] Crop to Fill",
+            "[ ] Stretch to Fill",
+            "---",
+            "[x] Extend Cover Edges",
+            "---",
+            RESET,
+        ])
+    );
+    assert_eq!(
+        app.pane_menu_settings(PanelKind::NowPlaying),
+        [PaneSetting::CoverFit, PaneSetting::CoverExtendEdges]
+    );
+
+    crate::theme::set_cover_extend_edges(false);
+    assert!(menu(&app).contains(&"[ ] Extend Cover Edges".to_string()));
+
+    for fit in [CoverPaneFit::Crop, CoverPaneFit::Stretch] {
+        crate::theme::set_cover_pane_fit(fit);
+        assert!(
+            !menu(&app)
+                .iter()
+                .any(|line| line.contains("Extend Cover Edges")),
+            "{fit:?} fills the pane: nothing beside the cover to extend into"
+        );
+    }
+}
+
+/// While a pane is held in the layout editor, a Native cover pane leaves the
+/// backdrop beside its square plain: `pane_grid` paints the drop region
+/// under every layer a pane opens, so with the gaps filled only the title
+/// bar showed which side a drop would split. Let go, the edges come back.
+/// The square stays a square, and Crop to Fill is untouched.
+#[test]
+fn a_held_pane_leaves_a_native_covers_backdrop_plain() {
+    use crate::widgets::base_slot_list_layout::PanelShape;
+    let _theme = ThemeGuard::take();
+    crate::theme::set_artwork_cover(ArtworkCover::Show);
+    crate::theme::set_cover_pane_fit(CoverPaneFit::Native);
+    crate::theme::set_cover_extend_edges(true);
+    let mut app = app_showing("row(40, col(50, browsing-art, now-playing), main)");
+    let shapes = |app: &crate::Nokkvi| -> [PanelShape; 3] {
+        [
+            app.playing_panel_shape(PlayingSurface::NowPlaying),
+            app.playing_panel_shape(PlayingSurface::Artwork),
+            // Browsing Art following a view.
+            app.cover_pane_shape(),
+        ]
+    };
+    let held = app.layout.pane_of(PanelKind::Main).expect("the main pane");
+
+    let before = shapes(&app);
+    app.layout.editing = true;
+    let editing = shapes(&app);
+    app.layout.dragging = Some(held);
+    let while_held = shapes(&app);
+    app.layout.dragging = None;
+    let let_go = shapes(&app);
+    crate::theme::set_cover_pane_fit(CoverPaneFit::Crop);
+    app.layout.dragging = Some(held);
+    let cropped_while_held = shapes(&app);
+
+    assert!(before.iter().all(|shape| shape.extends_edges()));
+    assert!(
+        editing.iter().all(|shape| shape.extends_edges()),
+        "the open editor alone changes nothing"
+    );
+    assert!(while_held.iter().all(|shape| !shape.extends_edges()));
+    assert!(
+        while_held.iter().all(|shape| !shape.fills()),
+        "still the centred square"
+    );
+    assert!(let_go.iter().all(|shape| shape.extends_edges()));
+    assert_eq!(
+        cropped_while_held,
+        [PanelShape::CoverPane(CoverPaneFit::Crop); 3]
+    );
+}
+
+/// Theater Mode lists the toggle after its own fit while that is Native,
+/// whatever the panes' fit says.
+#[test]
+fn theaters_menu_lists_extend_cover_edges_only_at_its_own_native_shape() {
+    let _theme = ThemeGuard::take();
+    crate::theme::set_artwork_cover(ArtworkCover::Show);
+    let theater_fit = crate::theme::theater_cover_fit();
+    let app = test_app();
+    // (the panes' fit, Theater Mode's fit)
+    let lists = |panes, theater| {
+        crate::theme::set_cover_pane_fit(panes);
+        crate::theme::set_theater_cover_fit(theater);
+        lines(&app.playing_panel_menu(PlayingSurface::Theater, false))
+            .iter()
+            .any(|line| line.contains("Extend Cover Edges"))
+    };
+    let native_beside_cropped_panes = lists(CoverPaneFit::Crop, CoverPaneFit::Native);
+    let cropped_beside_native_panes = lists(CoverPaneFit::Native, CoverPaneFit::Crop);
+    let stretched = lists(CoverPaneFit::Native, CoverPaneFit::Stretch);
+    crate::theme::set_theater_cover_fit(theater_fit);
+    assert!(native_beside_cropped_panes);
+    assert!(
+        !cropped_beside_native_panes,
+        "a cropped Theater cover fills the screen"
+    );
+    assert!(!stretched, "a stretched Theater cover fills the screen");
+}
+
+/// The row writes the Settings row's own setting (the theme the panels draw
+/// from follows), and the pane's Reset to Defaults turns it back on.
+#[test]
+fn the_extend_cover_edges_row_writes_the_setting_and_the_reset_restores_it() {
+    let _theme = ThemeGuard::take();
+    let (mut app, runtime, _path) = app_with_backend();
+    let _entered = runtime.enter();
+    start_from_the_defaults(&mut app);
+    crate::theme::set_artwork_cover(ArtworkCover::Show);
+    assert_eq!(crate::theme::cover_pane_fit(), CoverPaneFit::Native);
+    assert!(crate::theme::cover_extend_edges(), "it ships on");
+
+    set(
+        &mut app,
+        PaneSetting::CoverExtendEdges,
+        PaneSettingValue::Toggle(false),
+    );
+    assert!(!crate::theme::cover_extend_edges());
+    assert!(!app.settings.cover_extend_edges);
+
+    reset(&mut app, PanelKind::NowPlaying);
+    assert!(crate::theme::cover_extend_edges());
+    assert!(app.settings.cover_extend_edges);
+    leave_the_shipped_settings(&mut app);
+}
+
+/// A Mini Player bar's menu lists its own seek bar style. Its reset puts
+/// the bar back to Standard, whose menu lists the Standard bar's seek bar
+/// style, so the reset puts that back too, or the menu would show it off
+/// its default.
+#[test]
+fn the_player_bars_reset_from_the_mini_player_restores_the_standard_seek_bar() {
+    use PaneSettingValue::Choice;
+    let _theme = ThemeGuard::take();
+    let (mut app, runtime, _path) = app_with_backend();
+    let _entered = runtime.enter();
+    start_from_the_defaults(&mut app);
+    let default = |setting| {
+        crate::Nokkvi::pane_setting_default(setting)
+            .unwrap_or_else(|| panic!("{setting:?} has a default"))
+    };
+    let other = |setting| {
+        let Choice(now) = default(setting) else {
+            panic!("{setting:?} is a choice");
+        };
+        let other = crate::Nokkvi::pane_setting_choices(setting)
+            .iter()
+            .copied()
+            .find(|choice| *choice != now)
+            .unwrap_or_else(|| panic!("{setting:?} has another choice"));
+        Choice(other)
+    };
+    // Off its default under the Standard bar, then the Mini Player.
+    set(
+        &mut app,
+        PaneSetting::SeekbarStyle,
+        other(PaneSetting::SeekbarStyle),
+    );
+    set(
+        &mut app,
+        PaneSetting::BarStyle,
+        other(PaneSetting::BarStyle),
+    );
+    assert!(
+        !app.pane_menu_settings(PanelKind::PlayerBar)
+            .contains(&PaneSetting::SeekbarStyle),
+        "the Mini Player's menu lists its own seek bar"
+    );
+
+    reset(&mut app, PanelKind::PlayerBar);
+    assert_eq!(
+        app.pane_setting_now(PaneSetting::BarStyle),
+        default(PaneSetting::BarStyle)
+    );
+    assert_eq!(
+        app.pane_setting_now(PaneSetting::SeekbarStyle),
+        default(PaneSetting::SeekbarStyle),
+        "the Standard bar's seek bar, back on its menu, is back at its default"
+    );
+    drive(&runtime);
+    leave_the_shipped_settings(&mut app);
 }
 
 #[test]
@@ -1185,6 +1421,9 @@ fn the_player_bars_menu_lists_its_style_and_its_mode_buttons() {
         shown,
         menu(&[
             &text(&["# Player Bar Style", "[x] Standard", "[ ] Mini Player"]),
+            // Where the bar lives, beside what it looks like, in the
+            // cover menus' words.
+            &text(&["---", "# Over the Cover", "[ ] Player Bar"]),
             &text(&["---", "# Seekbar Style"]),
             &choices(SeekbarStyle::LABELS, "Line"),
             &text(&[
@@ -1245,11 +1484,14 @@ fn the_mini_players_menu_lists_its_visible_controls_and_its_own_style() {
     crate::theme::set_mini_player_show_artwork(saved.2);
 
     assert_eq!(
-        shown[..9],
+        shown[..12],
         text(&[
             "# Player Bar Style",
             "[ ] Standard",
             "[x] Mini Player",
+            "---",
+            "# Over the Cover",
+            "[ ] Player Bar",
             "---",
             "# Visible Controls",
             "[ ] Artwork",
@@ -1258,7 +1500,7 @@ fn the_mini_players_menu_lists_its_visible_controls_and_its_own_style() {
             "---",
         ])[..]
     );
-    assert_eq!(shown[9], "# Seekbar Style");
+    assert_eq!(shown[12], "# Seekbar Style");
     assert!(shown.contains(&"[x] Cells".to_string()));
     assert_eq!(shown.last().map(String::as_str), Some(RESET));
 }
@@ -1564,8 +1806,9 @@ fn the_reset_restores_the_settings_its_menu_lists_and_only_those() {
     start_from_the_defaults(&mut app);
     use PaneSettingValue::{Choice, Toggle};
 
-    const ALL: [PaneSetting; 13] = [
+    const ALL: [PaneSetting; 14] = [
         PaneSetting::CoverFit,
+        PaneSetting::CoverExtendEdges,
         PaneSetting::LyricsAlignment,
         PaneSetting::LyricsWordHighlight,
         PaneSetting::LyricsOtherLines,
@@ -1632,11 +1875,28 @@ fn the_reset_restores_the_settings_its_menu_lists_and_only_those() {
         change_all(&mut app);
         let listed = app.pane_menu_settings(panel);
         assert!(!listed.is_empty(), "{panel:?} lists settings");
+        let resets = app.pane_reset_settings(panel);
+        assert!(
+            listed.iter().all(|setting| resets.contains(setting)),
+            "{panel:?}: the reset covers every row"
+        );
 
         reset(&mut app, panel);
 
+        // Nothing the menu lists after the reset is off its default: a row
+        // the reset brought on screen (Extend Cover Edges, listed only at
+        // the Native fit the reset put back) was reset with it.
+        for setting in app.pane_menu_settings(panel) {
+            if let Some(default) = crate::Nokkvi::pane_setting_default(setting) {
+                assert_eq!(
+                    app.pane_setting_now(setting),
+                    default,
+                    "{panel:?}: {setting:?} shows off its default after the reset"
+                );
+            }
+        }
         for ((setting, default), changed) in ALL.into_iter().zip(&defaults).zip(&changed) {
-            let expected = if listed.contains(&setting) {
+            let expected = if resets.contains(&setting) {
                 default
             } else {
                 changed
@@ -1656,6 +1916,239 @@ fn the_reset_restores_the_settings_its_menu_lists_and_only_those() {
     assert_eq!(now(&app), changed);
 
     leave_the_shipped_settings(&mut app);
+    drop(app);
+    let _ = std::fs::remove_file(path);
+}
+
+/// The Now Playing card's own Reset to Defaults, run through the root:
+/// every setting its menu lists goes back on its default (Over the Cover
+/// off with them, as the bar's and the cover's resets turn it off), the
+/// bar's own settings keep what they were set to, and the menu closes.
+#[test]
+fn the_card_menus_reset_restores_what_it_lists_and_only_that() {
+    use PaneSettingValue::{Choice, Toggle};
+    let _theme = ThemeGuard::take();
+    let (mut app, runtime, path) = app_with_backend();
+    let _entered = runtime.enter();
+    start_from_the_defaults(&mut app);
+
+    const CARD: [PaneSetting; 6] = [
+        PaneSetting::BarOverCover,
+        PaneSetting::BarOverCoverStyle,
+        PaneSetting::CardSurface,
+        PaneSetting::CardPosition,
+        PaneSetting::BarOverCoverAutoHide,
+        PaneSetting::SeekbarStyle,
+    ];
+    let defaults = CARD.map(|setting| {
+        crate::Nokkvi::pane_setting_default(setting)
+            .unwrap_or_else(|| panic!("{setting:?} has a default"))
+    });
+    let now = |app: &crate::Nokkvi| CARD.map(|setting| app.pane_setting_now(setting));
+    assert_eq!(
+        now(&app),
+        defaults,
+        "every listed setting starts on its default"
+    );
+    let changed = [
+        Toggle(true),
+        Choice("Bar"),
+        Choice("Theme"),
+        Choice("Top"),
+        Toggle(false),
+        Choice("Waveform"),
+    ];
+    for (setting, value) in CARD.into_iter().zip(changed) {
+        set(&mut app, setting, value);
+    }
+    assert_eq!(now(&app), changed);
+    // One of the bar's own, which the card's menu does not list.
+    let Some(Toggle(shown)) = crate::Nokkvi::pane_setting_default(PaneSetting::BarShowActiveModes)
+    else {
+        panic!("Show Active Mode Buttons is a check with a default");
+    };
+    set(&mut app, PaneSetting::BarShowActiveModes, Toggle(!shown));
+
+    app.open_menu = Some(crate::app_message::OpenMenu::Context {
+        id: crate::app_message::ContextMenuId::CoverCard,
+        position: iced::Point::ORIGIN,
+    });
+    let _ = app.update(Message::Layout(LayoutMessage::ResetCoverCardSettings));
+
+    assert_eq!(app.open_menu, None);
+    assert_eq!(now(&app), defaults);
+    assert_eq!(
+        app.pane_setting_now(PaneSetting::BarShowActiveModes),
+        Toggle(!shown),
+        "the bar's own setting is left alone"
+    );
+
+    leave_the_shipped_settings(&mut app);
+    drop(app);
+    let _ = std::fs::remove_file(path);
+}
+
+/// The classic Queue column's Over the Cover rows write the one global
+/// setting each names, through the panes' write path.
+#[test]
+fn the_classic_queue_columns_picks_write_the_setting() {
+    use PaneSettingValue::{Choice, Toggle};
+
+    use crate::views::QueueMessage;
+    let _theme = ThemeGuard::take();
+    let (mut app, runtime, path) = app_with_backend();
+    let _entered = runtime.enter();
+    start_from_the_defaults(&mut app);
+    const LISTED: [PaneSetting; 3] = [
+        PaneSetting::BarOverCover,
+        PaneSetting::BarOverCoverStyle,
+        PaneSetting::BarOverCoverAutoHide,
+    ];
+    let now = |app: &crate::Nokkvi| LISTED.map(|setting| app.pane_setting_now(setting));
+    // The shipped values, whatever an earlier test left.
+    for (setting, value) in LISTED
+        .into_iter()
+        .zip([Toggle(false), Choice("Card"), Toggle(true)])
+    {
+        set(&mut app, setting, value);
+    }
+    assert_eq!(now(&app), [Toggle(false), Choice("Card"), Toggle(true)]);
+
+    let _ = app.update(Message::Queue(QueueMessage::SetBarOverCover(true)));
+    assert_eq!(now(&app), [Toggle(true), Choice("Card"), Toggle(true)]);
+    let _ = app.update(Message::Queue(QueueMessage::SetBarOverCoverStyle("Bar")));
+    assert_eq!(now(&app), [Toggle(true), Choice("Bar"), Toggle(true)]);
+    let _ = app.update(Message::Queue(QueueMessage::SetBarOverCoverAutoHide(false)));
+    assert_eq!(now(&app), [Toggle(true), Choice("Bar"), Toggle(false)]);
+
+    for (setting, value) in [
+        (PaneSetting::BarOverCoverAutoHide, Toggle(true)),
+        (PaneSetting::BarOverCoverStyle, Choice("Card")),
+        (PaneSetting::BarOverCover, Toggle(false)),
+    ] {
+        set(&mut app, setting, value);
+    }
+    leave_the_shipped_settings(&mut app);
+    drop(app);
+    let _ = std::fs::remove_file(path);
+}
+
+/// [`app_with_backend`] on a runtime with no worker thread: a task a
+/// handler spawns runs only while the test drives the runtime
+/// ([`drive`]), never inside `update`, so a write that saves on a task is
+/// still unsaved when the next write of the same message reads the store.
+fn app_with_backend_on_one_thread() -> (crate::Nokkvi, tokio::runtime::Runtime, std::path::PathBuf)
+{
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let (mut app, path) = runtime.block_on(super::library::test_app_with_shell());
+    app.start_view_applied = true;
+    (app, runtime, path)
+}
+
+/// Let the saves the handlers spawned land.
+fn drive(runtime: &tokio::runtime::Runtime) {
+    runtime.block_on(tokio::time::sleep(std::time::Duration::from_millis(50)));
+}
+
+/// [`drive`] until the store's copy of the settings passes `landed`, for at
+/// most five seconds: a save still on its way would leave the store as the
+/// reset finds it, and the test would pass with nothing to put back.
+fn drive_until(
+    app: &crate::Nokkvi,
+    runtime: &tokio::runtime::Runtime,
+    landed: impl Fn(&nokkvi_data::types::player_settings::LivePlayerSettings) -> bool,
+) {
+    let stored = || {
+        app.app_service
+            .as_ref()
+            .expect("a backend")
+            .settings()
+            .settings_manager()
+            .blocking_lock()
+            .get_player_settings()
+    };
+    for _ in 0..100 {
+        if landed(&stored()) {
+            return;
+        }
+        drive(runtime);
+    }
+    panic!("the save never landed");
+}
+
+/// A reset writes the Settings rows first and what saves on a task after
+/// them (the visualizer mode, the Mode Buttons, a pane's layers): a Settings
+/// row's write reloads the app's settings from the store, which still held
+/// the value before the reset. A Visualizer pane's reset with the card on
+/// it turned Over the Cover off and put back the Scope it had reset; the
+/// player bar's put back the mode buttons it had reset.
+#[test]
+fn a_reset_writes_the_settings_rows_before_what_saves_on_a_task() {
+    use PaneSettingValue::{Choice, Toggle};
+
+    use crate::widgets::player_bar::ModeId;
+    let _theme = ThemeGuard::take();
+    let (mut app, runtime, path) = app_with_backend_on_one_thread();
+    let _entered = runtime.enter();
+    start_from_the_defaults(&mut app);
+    drive(&runtime);
+    app.screen = crate::Screen::Home;
+    let _ = app.handle_window_resized(1920.0, 1080.0);
+    let _ = app.apply_pane_layout(
+        &nokkvi_data::types::pane_layout::PaneLayout::parse("row(60, main, visualizer)")
+            .expect("a spec"),
+    );
+    set(&mut app, PaneSetting::BarOverCover, Toggle(true));
+    let listed = app.pane_menu_settings(PanelKind::Visualizer);
+    assert!(listed.contains(&PaneSetting::VisualizerMode), "{listed:?}");
+    assert!(listed.contains(&PaneSetting::BarOverCover), "{listed:?}");
+    set(
+        &mut app,
+        PaneSetting::VisualizerMode,
+        Choice(VisualizationMode::Scope.label()),
+    );
+    drive_until(&app, &runtime, |stored| {
+        stored.visualization_mode == VisualizationMode::Scope
+    });
+
+    reset(&mut app, PanelKind::Visualizer);
+    assert!(!app.settings.player_bar_over_cover);
+    assert_eq!(
+        app.settings.visualization_mode,
+        nokkvi_data::types::settings::PersistedPlayerSettings::default().visualization_mode
+    );
+    drive(&runtime);
+
+    // The player bar's: a mode button in its menu, Show Active Mode Buttons
+    // off its default.
+    let Some(Toggle(shown)) = crate::Nokkvi::pane_setting_default(PaneSetting::BarShowActiveModes)
+    else {
+        panic!("an on/off setting");
+    };
+    set(
+        &mut app,
+        PaneSetting::BarMode(ModeId::Lyrics),
+        Toggle(false),
+    );
+    drive_until(&app, &runtime, |stored| {
+        stored.player_bar_menu_modes == ["lyrics"]
+    });
+    set(&mut app, PaneSetting::BarShowActiveModes, Toggle(!shown));
+    drive(&runtime);
+    assert_eq!(app.settings.player_bar_menu_modes, ["lyrics"]);
+
+    reset(&mut app, PanelKind::PlayerBar);
+    assert!(app.settings.player_bar_menu_modes.is_empty());
+    assert_eq!(
+        app.pane_setting_now(PaneSetting::BarShowActiveModes),
+        Toggle(shown)
+    );
+    drive(&runtime);
+    leave_the_shipped_settings(&mut app);
+    drive(&runtime);
     drop(app);
     let _ = std::fs::remove_file(path);
 }

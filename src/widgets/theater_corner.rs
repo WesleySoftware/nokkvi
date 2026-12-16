@@ -63,16 +63,41 @@ pub(crate) fn corner_button<'a, Message: Clone + 'a>(
 }
 
 /// Lay `button` in the bottom-right corner of a `Fill` layer, `CORNER_INSET`
-/// from the edges. Only the button is interactive; the rest of the layer is
-/// empty and event-transparent.
+/// from the edges, and `rise` higher (`Nokkvi::theater_corner_rise`: above
+/// the bar or card lifted over the cover right now, Over the Cover), so the
+/// icon rides above it as theater's exit icon rides above its bar. Only the button is
+/// interactive; the rest of the layer is empty and event-transparent.
 pub(crate) fn bottom_right<'a, Message: 'a>(
     button: impl iced::Widget<Message> + 'a,
+    rise: f32,
 ) -> Element<'a, Message> {
     container(button)
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
         .align_y(iced::alignment::Vertical::Bottom)
-        .padding(CORNER_INSET)
+        .padding(iced::Padding {
+            top: CORNER_INSET,
+            right: CORNER_INSET,
+            bottom: CORNER_INSET + rise,
+            left: CORNER_INSET,
+        })
         .boxed()
+}
+
+/// The hover layer over a now-playing cover: the enter icon in its corner,
+/// `rise` above it (`Nokkvi::theater_corner_rise`), or nothing while the
+/// bar or card lifted over this cover is down where the icon sits (`None`):
+/// the icon goes with it, as theater's exit icon goes with its bar.
+pub(crate) fn enter_layer<'a, Message: Clone + 'a>(
+    on_press: Message,
+    rise: Option<f32>,
+) -> Element<'a, Message> {
+    match rise {
+        Some(rise) => bottom_right(corner_button(ENTER_ICON, on_press), rise),
+        None => iced::widget::Space::new()
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .boxed(),
+    }
 }

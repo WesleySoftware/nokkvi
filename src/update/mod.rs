@@ -42,12 +42,14 @@ mod accounts;
 mod albums;
 mod artists;
 mod artwork;
+pub(crate) mod bar_over_cover;
 mod boat;
 mod browsing_panel;
 pub(crate) mod chrome;
 mod collage;
 mod components;
 mod config;
+pub(crate) mod cover_card;
 mod cross_pane_drag;
 mod default_playlist_picker;
 mod discord;
@@ -574,12 +576,22 @@ impl Nokkvi {
                 self.theater.corner_hovered = false;
                 self.theater.last_activity = None;
                 self.close_theater_bar_menus();
+                // The lifted bar hides too, and a menu from it closes.
+                self.lifted_bar_unfocused();
                 // An unfocused Wayland surface stops delivering pointer events,
                 // so a held drag can never get its ButtonReleased — clear any
                 // stranded within-list drag on focus loss too.
                 self.clear_stranded_within_list_drag();
                 self.clear_all_search_input_focus();
                 self.close_header_menu();
+                Task::none()
+            }
+            Message::CursorLeftWindow => {
+                self.lifted_bar_pointer_left();
+                Task::none()
+            }
+            Message::CursorMovedCaptured(position) => {
+                self.lifted_bar_pointer_captured(position);
                 Task::none()
             }
             Message::UserActivity => {

@@ -738,6 +738,8 @@ pub enum ArtworkMessage {
         iced::advanced::image::Id,
         Option<image::Handle>,
     ),
+    /// Result of the Now Playing card's tint job (`update/cover_card.rs`).
+    CoverCardTintReady(Box<crate::state::CoverCardTint>),
     /// The renderer's answer to keeping one of the lyrics backdrop's covers on
     /// the GPU: `cover` is the frosted cover itself or its sharp source, and
     /// `frosted` names the cached blur it was asked for. `answer` is `None`
@@ -1215,6 +1217,9 @@ pub enum LayoutMessage {
     /// A pane menu's "Reset to Defaults": every setting that panel's menu
     /// lists goes back to its default.
     ResetPaneSettings(nokkvi_data::types::pane_layout::PanelKind),
+    /// The Now Playing card's Reset to Defaults: every setting its menu
+    /// lists back to its default.
+    ResetCoverCardSettings,
     /// Replace the layout with a built-in one, by its key.
     ApplyPreset(&'static str),
     /// Replace the layout with one the user saved, by its name.
@@ -2008,6 +2013,8 @@ impl OpenMenu {
                 // The nav bars are chrome, like the strip they can carry.
                 ContextMenuId::Strip
                 | ContextMenuId::PlayerBar
+                | ContextMenuId::CoverCard
+                | ContextMenuId::CoverCardSong
                 | ContextMenuId::NavTab(_)
                 | ContextMenuId::NavButton(_) => MenuAnchor::Chrome,
                 ContextMenuId::LibraryRow { .. }
@@ -2065,6 +2072,13 @@ pub enum ContextMenuId {
     Strip,
     /// The player bar itself (one on screen): the settings that shape it.
     PlayerBar,
+    /// The Now Playing card (Over the Cover's Card style, drawn in the bar's
+    /// place): the settings that shape the card.
+    CoverCard,
+    /// The card's song row: the strip's song menu, under an id of its own,
+    /// since a top strip can be on screen beside the card and one id would
+    /// open both.
+    CoverCardSong,
     /// A row in the main library slot list.
     LibraryRow { view: View, item_index: usize },
     /// A row in the queue view.
@@ -2118,6 +2132,8 @@ impl ContextMenuId {
             | Self::NavPaneItem(NavPaneTarget::Button(NavButton::Menu))
             | Self::Strip
             | Self::PlayerBar
+            | Self::CoverCard
+            | Self::CoverCardSong
             | Self::LibraryRow { .. }
             | Self::QueueRow(_)
             | Self::EditorRow(_)
@@ -2334,6 +2350,14 @@ pub enum Message {
     /// transient reveals; the toolbar stays collapsed until a genuine cursor
     /// move re-fires the header hover (no auto-reveal on focus).
     WindowFocused,
+    /// The pointer left the window: the player bar lifted over a cover
+    /// (Over the Cover) is no longer under it.
+    CursorLeftWindow,
+    /// The pointer moved while a widget held the moves (a slider or a seek
+    /// handle dragging), which the cursor stream skips for the cross-pane
+    /// drag: the player bar lifted over a cover notes where the pointer
+    /// went, and its release runs the hover test there.
+    CursorMovedCaptured(iced::Point),
     /// A mouse move, wheel, click or key press heard by the ambient-input
     /// listener, which runs only while an idle-gated animation (the Harbour
     /// scene with nothing playing) could hold still. Stamps

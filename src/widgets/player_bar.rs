@@ -229,10 +229,21 @@ pub(crate) fn show_mini_player_section(
     theme::is_mini_player() && width >= mini_player_min_width(width, layout, private_mode)
 }
 
-/// Volume change per scroll line (e.g. mouse wheel notch)
-const SCROLL_VOLUME_STEP_LINES: f32 = 0.01;
-/// Volume change per scroll pixel (e.g. trackpad smooth scrolling)
-const SCROLL_VOLUME_STEP_PIXELS: f32 = 0.001;
+/// Whether previous and next are lit: there is a queue or a station to skip
+/// through. Dimmed, they still send their message: with nothing queued, Next
+/// toasts "No next track" and Previous does nothing. The Now Playing card
+/// dims its own by the same rule.
+pub(crate) fn skip_buttons_lit(data: &PlayerBarViewData) -> bool {
+    data.has_queue || data.is_radio
+}
+
+/// The wheel anywhere on the player bar sets the volume, by the volume
+/// slider's own step ([`super::volume_slider::wheel_step`]). The Now Playing
+/// card wraps itself in the same message, so the wheel acts there exactly as
+/// on the bar.
+pub(crate) fn wheel_volume(delta: ScrollDelta) -> PlayerBarMessage {
+    PlayerBarMessage::ScrollVolume(super::volume_slider::wheel_step(delta))
+}
 
 /// Base player-bar height: 72 px in both modes (see
 /// `BASE_PLAYER_BAR_HEIGHT` rationale). Kept as a function so future
@@ -265,8 +276,34 @@ pub(crate) const PLAYER_BAR_STRIP_EXTENT: f32 = 1.0 + INFO_STRIP_WITH_SEPARATOR;
 /// separator between the strip and the controls, so the chrome math here must
 /// add 1 more px for the player-bar's own top separator.
 pub(crate) fn player_bar_height() -> f32 {
+    bar_height_with_strip(crate::theme::show_player_bar_strip())
+}
+
+/// The height [`player_bar_height`] answers for the bar docked, whether or
+/// not it is lifted right now (a lifted Standard bar carries the strip:
+/// `theme::player_bar_strip_edge`). The pane grid measures with this one, so
+/// whether the panes fit never depends on where the bar is drawn.
+pub(crate) fn docked_player_bar_height() -> f32 {
+    bar_height_with_strip(crate::theme::docked_player_bar_strip_edge().is_some())
+}
+
+/// The room the player bar takes from the content area right now: its
+/// height docked, none while it is lifted over a cover (Over the Cover,
+/// `theme::bar_lifted`). Everything that keeps room for the bar (the slot
+/// counts, the docked chrome a pane adds back, `chrome_rect`) reads this;
+/// what draws the bar reads [`player_bar_height`].
+pub(crate) fn player_bar_reserve() -> f32 {
+    if crate::theme::bar_lifted() {
+        0.0
+    } else {
+        player_bar_height()
+    }
+}
+
+/// The bar's height with or without the metadata strip on it.
+fn bar_height_with_strip(strip: bool) -> f32 {
     let base = base_player_bar_height();
-    if crate::theme::show_player_bar_strip() {
+    if strip {
         base + PLAYER_BAR_STRIP_EXTENT
     } else if theme::is_mini_player() {
         if theme::seek_in_pane() {
@@ -322,10 +359,14 @@ pub(crate) fn seekless_fold_credit(has_hamburger: bool) -> f32 {
         - SEEKLESS_GAP
 }
 
+/// A time on the seek bar's clock: `m:ss`.
+pub(crate) fn clock(seconds: u32) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
 /// The elapsed time and the duration as the seek bar's labels show them. A
 /// station has no length.
-fn seek_times(position: u32, duration: u32, is_radio: bool) -> (String, String) {
-    let clock = |seconds: u32| format!("{}:{:02}", seconds / 60, seconds % 60);
+pub(crate) fn seek_times(position: u32, duration: u32, is_radio: bool) -> (String, String) {
     let duration = if is_radio {
         "--:--".to_string()
     } else {
@@ -874,6 +915,56 @@ fn kebab_rows(
     rows
 }
 
+/// What a row of the app menu sends from the player bar, or from the Now
+/// Playing card that stands in for it (Over the Cover).
+pub(crate) fn app_menu_message(
+    action: crate::widgets::hamburger_menu::MenuAction,
+) -> PlayerBarMessage {
+    use crate::widgets::hamburger_menu::MenuAction;
+    match action {
+        MenuAction::ToggleLightMode => PlayerBarMessage::ToggleLightMode,
+        MenuAction::SwitchAccount => PlayerBarMessage::SwitchAccount,
+        MenuAction::TogglePrivateMode => PlayerBarMessage::TogglePrivateMode,
+        MenuAction::OpenSettings => PlayerBarMessage::OpenSettings,
+        MenuAction::EditLayout => PlayerBarMessage::EditLayout,
+        MenuAction::About => PlayerBarMessage::About,
+        MenuAction::CloseToTray => PlayerBarMessage::CloseToTray,
+        MenuAction::Quit => PlayerBarMessage::Quit,
+    }
+}
+
+/// The Now Playing card's ellipsis menu (Over the Cover, style Card): every
+/// mode the card draws no button for, in [`KEBAB_GROUPS`] order, from the
+/// same [`mode_descriptor`] as the bar's kebab. The card draws shuffle and
+/// repeat itself unless `with_shuffle_repeat` (a narrow card folds them in
+/// here); every other mode is here at every width, whatever the bar's own
+/// mode buttons are set to show, because the card has no row of them.
+pub(crate) fn card_mode_rows(
+    data: &PlayerBarViewData,
+    with_shuffle_repeat: bool,
+) -> Vec<crate::widgets::player_modes_menu::ModeMenuRow<PlayerBarMessage>> {
+    use crate::widgets::player_modes_menu::{mode_menu_item, mode_menu_separator};
+    let mut rows = Vec::new();
+    for group in KEBAB_GROUPS {
+        let mut items = group
+            .iter()
+            .copied()
+            .filter(|&mode| {
+                with_shuffle_repeat || !matches!(mode, ModeId::Shuffle | ModeId::Repeat)
+            })
+            .map(|mode| {
+                let d = mode_descriptor(mode, data);
+                mode_menu_item(d.kebab_label, d.active, d.message, d.enabled)
+            })
+            .peekable();
+        if items.peek().is_some() && !rows.is_empty() {
+            rows.push(mode_menu_separator());
+        }
+        rows.extend(items);
+    }
+    rows
+}
+
 /// The inline button for one mode, by its face.
 fn inline_mode_button(d: ModeDescriptor) -> Element<'static, PlayerBarMessage> {
     match d.face {
@@ -1341,7 +1432,7 @@ fn mode_toggle_style(active: bool) -> impl Fn(&Theme, button::Status) -> button:
 }
 
 /// Build a tinted SVG element sized for an inline icon button.
-fn svg_icon(icon_path: &'static str, size: f32, color: Color) -> Svg<'static, Theme> {
+pub(crate) fn svg_icon(icon_path: &'static str, size: f32, color: Color) -> Svg<'static, Theme> {
     let svg_content = crate::embedded_svg::get_svg(icon_path);
     let handle = Handle::from_memory(svg_content.as_bytes());
     svg(handle)
@@ -1358,7 +1449,11 @@ fn svg_icon(icon_path: &'static str, size: f32, color: Color) -> Svg<'static, Th
 /// just above. We want a truly fixed-size container so the wrapping button
 /// reports `Shrink` and doesn't stretch when placed inside a non-Shrink
 /// (e.g. fixed-width section) parent.
-fn fixed_centered<'a, M: 'a>(child: Element<'a, M>, width: f32, height: f32) -> Element<'a, M> {
+pub(crate) fn fixed_centered<'a, M: 'a>(
+    child: Element<'a, M>,
+    width: f32,
+    height: f32,
+) -> Element<'a, M> {
     container(child)
         .width(Length::Fixed(width))
         .height(Length::Fixed(height))
@@ -1751,8 +1846,7 @@ pub(crate) fn player_bar<'a>(
     info_strip: Option<PlayerBarStrip<'a>>,
 ) -> Element<'a, PlayerBarMessage> {
     // Player controls with SVG icons
-    let has_queue = data.has_queue && !data.is_radio;
-    let controls_active = has_queue || data.is_radio;
+    let controls_active = skip_buttons_lit(data);
     let playback_playing = data.playback_playing;
     let playback_paused = data.playback_paused;
 
@@ -1923,20 +2017,11 @@ pub(crate) fn player_bar<'a>(
     // Side has it in the side nav column, and a Navigation pane has it among
     // its items.
     if data.layout.app_menu {
-        use crate::widgets::hamburger_menu::{HamburgerMenu, MenuAction};
+        use crate::widgets::hamburger_menu::HamburgerMenu;
         let is_light = data.is_light_mode;
         let hamburger_open = data.hamburger_open;
         let hamburger = HamburgerMenu::new(
-            |action| match action {
-                MenuAction::ToggleLightMode => PlayerBarMessage::ToggleLightMode,
-                MenuAction::SwitchAccount => PlayerBarMessage::SwitchAccount,
-                MenuAction::TogglePrivateMode => PlayerBarMessage::TogglePrivateMode,
-                MenuAction::OpenSettings => PlayerBarMessage::OpenSettings,
-                MenuAction::EditLayout => PlayerBarMessage::EditLayout,
-                MenuAction::About => PlayerBarMessage::About,
-                MenuAction::CloseToTray => PlayerBarMessage::CloseToTray,
-                MenuAction::Quit => PlayerBarMessage::Quit,
-            },
+            app_menu_message,
             |open| {
                 PlayerBarMessage::SetOpenMenu(
                     open.then_some(crate::app_message::OpenMenu::Hamburger),
@@ -2297,15 +2382,7 @@ pub(crate) fn player_bar<'a>(
     // Wrapped in a mouse_area so scrolling anywhere on the bar adjusts volume.
     let bar = container(bar_body).height(Length::Fixed(player_bar_height()));
 
-    mouse_area(bar)
-        .on_scroll(|delta| {
-            let y = match delta {
-                ScrollDelta::Lines { y, .. } => y * SCROLL_VOLUME_STEP_LINES,
-                ScrollDelta::Pixels { y, .. } => y * SCROLL_VOLUME_STEP_PIXELS,
-            };
-            PlayerBarMessage::ScrollVolume(y)
-        })
-        .boxed()
+    mouse_area(bar).on_scroll(wheel_volume).boxed()
 }
 
 #[cfg(test)]
@@ -3151,7 +3228,7 @@ mod layout_tests {
 }
 
 #[cfg(test)]
-mod mode_descriptor_tests {
+pub(crate) mod mode_descriptor_tests {
     use nokkvi_data::types::player_settings::VisualizationMode;
 
     use super::{
@@ -3162,8 +3239,9 @@ mod mode_descriptor_tests {
     const BP_OFF: crate::state::BitPerfectStatus = crate::state::BitPerfectStatus::Off;
 
     /// Baseline view data with every mode toggled off / neutral. Individual
-    /// tests flip just the fields they exercise.
-    fn sample_data() -> PlayerBarViewData {
+    /// tests flip just the fields they exercise (the Now Playing card's
+    /// tests draw the card from it too).
+    pub(crate) fn sample_data() -> PlayerBarViewData {
         PlayerBarViewData {
             playback_position: 0,
             playback_duration: 0,
@@ -3543,6 +3621,44 @@ mod mode_descriptor_tests {
                 ModeMenuRow::Separator => None,
             })
             .collect()
+    }
+
+    /// The Now Playing card's ellipsis lists every mode the card draws no
+    /// button for, at any bar layout (the card has no mode row): all but
+    /// shuffle and repeat, and those too on a narrow card.
+    #[test]
+    fn the_cards_menu_lists_every_mode_it_draws_no_button_for() {
+        use crate::widgets::player_modes_menu::ModeMenuRow;
+        let labels = |rows: Vec<ModeMenuRow<PlayerBarMessage>>| -> Vec<Option<String>> {
+            rows.into_iter()
+                .map(|row| match row {
+                    ModeMenuRow::Item(item) => Some(item.label),
+                    ModeMenuRow::Separator => None,
+                })
+                .collect()
+        };
+        // A wide bar with no mode folded into its own kebab.
+        let mut data = sample_data();
+        data.layout = layout_with_kebab(0);
+        let wide = labels(super::card_mode_rows(&data, false));
+        assert_eq!(
+            wide,
+            [
+                Some("Consume: Off".to_string()),
+                Some("Autoplay: Off".into()),
+                None,
+                Some("Crossfade: Off".into()),
+                Some("Bit-Perfect: Off".into()),
+                Some("Equalizer: Off".into()),
+                Some("Visualizer: Off".into()),
+                Some("UI Sound Effects: Off".into()),
+                Some("Lyrics: Off".into()),
+            ]
+        );
+        let narrow = labels(super::card_mode_rows(&data, true));
+        assert_eq!(narrow.len(), wide.len() + 2);
+        assert_eq!(narrow[0].as_deref(), Some("Shuffle: Off"));
+        assert_eq!(narrow[1].as_deref(), Some("Repeat: Off"));
     }
 
     /// The kebab's display order is a second hand-kept list beside

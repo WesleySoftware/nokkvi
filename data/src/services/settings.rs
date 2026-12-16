@@ -966,6 +966,40 @@ impl SettingsManager {
         self.save()
     }
 
+    pub fn set_player_bar_over_cover(&mut self, enabled: bool) -> Result<()> {
+        self.settings.player.player_bar_over_cover = enabled;
+        self.save()
+    }
+
+    pub fn set_player_bar_over_cover_style(
+        &mut self,
+        style: crate::types::player_settings::OverCoverStyle,
+    ) -> Result<()> {
+        self.settings.player.player_bar_over_cover_style = style;
+        self.save()
+    }
+
+    pub fn set_player_bar_card_surface(
+        &mut self,
+        surface: crate::types::player_settings::CoverCardSurface,
+    ) -> Result<()> {
+        self.settings.player.player_bar_card_surface = surface;
+        self.save()
+    }
+
+    pub fn set_player_bar_card_position(
+        &mut self,
+        position: crate::types::player_settings::CoverCardPosition,
+    ) -> Result<()> {
+        self.settings.player.player_bar_card_position = position;
+        self.save()
+    }
+
+    pub fn set_player_bar_over_cover_auto_hide(&mut self, enabled: bool) -> Result<()> {
+        self.settings.player.player_bar_over_cover_auto_hide = enabled;
+        self.save()
+    }
+
     pub fn set_lock_pane_sizes(&mut self, enabled: bool) -> Result<()> {
         self.settings.player.lock_pane_sizes = enabled;
         self.save()
@@ -1131,6 +1165,11 @@ impl SettingsManager {
 
     pub fn set_theater_cover_fit(&mut self, fit: CoverPaneFit) -> Result<()> {
         self.settings.player.theater_cover_fit = fit;
+        self.save()
+    }
+
+    pub fn set_cover_extend_edges(&mut self, enabled: bool) -> Result<()> {
+        self.settings.player.cover_extend_edges = enabled;
         self.save()
     }
 
@@ -1945,12 +1984,17 @@ mod sentinel_roundtrip_tests {
             nav_hidden_items: vec!["genres".to_string(), "harbour".to_string()], // default empty
             player_bar_menu_modes: vec!["lyrics".to_string(), "sfx".to_string()], // default empty
             player_bar_show_active_modes: true,                       // default false
-            number_keys_follow_tab_order: true,                       // default false
-            pane_layout: "row(62, main, queue)".to_string(),          // default empty
+            player_bar_over_cover: true,                              // default false
+            player_bar_over_cover_style: crate::types::player_settings::OverCoverStyle::Bar, // default Card
+            player_bar_card_surface: crate::types::player_settings::CoverCardSurface::Theme, // default Tinted
+            player_bar_card_position: crate::types::player_settings::CoverCardPosition::Top, // default Bottom
+            player_bar_over_cover_auto_hide: false, // default true
+            number_keys_follow_tab_order: true,     // default false
+            pane_layout: "row(62, main, queue)".to_string(), // default empty
             saved_layouts: vec!["Desk: row(62, main, queue)".to_string()], // default empty
-            layout_rules: vec!["w<=900: Desk".to_string()],           // default empty
-            lock_pane_sizes: true,                                    // default false
-            nav_menu_at_end: true,                                    // default false
+            layout_rules: vec!["w<=900: Desk".to_string()], // default empty
+            lock_pane_sizes: true,                  // default false
+            nav_menu_at_end: true,                  // default false
 
             // Playback / crossfade
             crossfade_enabled: true,                          // default false
@@ -2139,6 +2183,7 @@ mod sentinel_roundtrip_tests {
             artwork_cover: ArtworkCover::HideEverywhere,             // default Show
             cover_pane_fit: CoverPaneFit::Stretch,                   // default Native
             theater_cover_fit: CoverPaneFit::Crop,                   // default Native
+            cover_extend_edges: false,                               // default true
             theater_controls: TheaterControls::AlwaysHidden,         // default AutoHide
             theater_window_fullscreen: true,                         // default false
             artwork_column_width_pct: 0.6543,
@@ -2335,6 +2380,22 @@ mod sentinel_roundtrip_tests {
         assert_eq!(
             ui_ps1.mini_player_seekbar_style,
             ui_ps2.mini_player_seekbar_style
+        );
+        assert_eq!(
+            ui_ps1.player_bar_over_cover_style,
+            ui_ps2.player_bar_over_cover_style
+        );
+        assert_eq!(
+            ui_ps1.player_bar_card_surface,
+            ui_ps2.player_bar_card_surface
+        );
+        assert_eq!(
+            ui_ps1.player_bar_card_position,
+            ui_ps2.player_bar_card_position
+        );
+        assert_eq!(
+            ui_ps1.player_bar_over_cover_auto_hide,
+            ui_ps2.player_bar_over_cover_auto_hide
         );
         assert_eq!(ui_ps1.font_family, ui_ps2.font_family);
 

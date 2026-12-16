@@ -1,11 +1,12 @@
 //! Interface tab setting entries — navigation, lists, player bar, font, and
 //! metadata strip.
 //!
-//! 29 rows come from `define_settings!` via `build_interface_tab_settings_items`
+//! 30 rows come from `define_settings!` via `build_interface_tab_settings_items`
 //! (4 Navigation + 7 Slot List + 3 Player Bar + 2 Font & Icons (`ui_scale`
 //! slider, `icon_set`) +
-//! 5 Metadata Strip + 5 Artwork Column: mode dropdown, `artwork_cover`
-//! dropdown, `cover_pane_fit` dropdown, `artwork_auto_max_pct` slider,
+//! 5 Metadata Strip + 6 Artwork Column: mode dropdown, `artwork_cover`
+//! dropdown, `cover_pane_fit` dropdown, `cover_extend_edges` toggle,
+//! `artwork_auto_max_pct` slider,
 //! `artwork_vertical_height_pct` slider + 3 Theater: `theater_cover_fit` dropdown,
 //! `theater_controls` dropdown,
 //! `theater_window_fullscreen` toggle). The Slot List count includes the
@@ -20,7 +21,11 @@
 //! ToggleSet (`__toggle_mini_player_controls` → the data-only
 //! `general.mini_player_show_artwork` / `_show_volume` / `_show_modes`
 //! settings) is hand-inserted beneath the mini Seekbar Style row only when
-//! the Player Bar Style is Mini Player. Section headers, the
+//! the Player Bar Style is Mini Player. Over the Cover's macro rows
+//! (`general.player_bar_over_cover_style`, then
+//! `general.player_bar_card_surface` and `general.player_bar_card_position`
+//! for the Card style only, then `general.player_bar_over_cover_auto_hide`)
+//! are inserted beneath its toggle only while it is on. Section headers, the
 //! seven ToggleSet rows (`__toggle_nav_tabs`, `__toggle_nav_buttons`,
 //! `__toggle_bar_modes_queue`, `__toggle_bar_modes_audio` (the player bar's
 //! mode buttons: one list, `player_bar_menu_modes`, like the nav's hidden
@@ -35,7 +40,9 @@
 pub(crate) use nokkvi_data::types::settings_data::InterfaceSettingsData;
 use nokkvi_data::{
     services::settings_tables::interface::build_interface_tab_settings_items,
-    types::player_settings::{ArtworkColumnMode, ArtworkStretchFit, PlayerBarStyle},
+    types::player_settings::{
+        ArtworkColumnMode, ArtworkStretchFit, OverCoverStyle, PlayerBarStyle,
+    },
 };
 
 use super::{
@@ -183,6 +190,8 @@ pub(crate) fn build_interface_items(data: &InterfaceSettingsData) -> Vec<Setting
         // The bar's shape first: the mini player was a choice of the Metadata
         // Strip row once, though it changes the bar and places no strip.
         macro_rows.take("general.player_bar_style"),
+        // Where the bar lives, beside what it looks like.
+        macro_rows.take("general.player_bar_over_cover"),
         macro_rows.take("general.horizontal_volume"),
         // One "Seekbar Style" row, editing whichever bar is on screen: the mini
         // player's value in the Mini Player style, the Standard bar's otherwise. Both
@@ -322,6 +331,7 @@ pub(crate) fn build_interface_items(data: &InterfaceSettingsData) -> Vec<Setting
         macro_rows.take("general.artwork_column_mode"),
         macro_rows.take("general.artwork_cover"),
         macro_rows.take("general.cover_pane_fit"),
+        macro_rows.take("general.cover_extend_edges"),
         macro_rows.take("general.artwork_auto_max_pct"),
         macro_rows.take("general.artwork_vertical_height_pct"),
         // --- Theater ---
@@ -377,6 +387,32 @@ pub(crate) fn build_interface_items(data: &InterfaceSettingsData) -> Vec<Setting
             })
             .map_or(items.len(), |pos| pos + 1);
         items.insert(insert_at, controls_row);
+    }
+
+    // Over the Cover's own rows sit right under its toggle and show only
+    // while it is on: what it draws over the cover, then, for the Card style
+    // only, what the card is drawn on and where it sits, then whether it
+    // hides when idle (both styles). Taken unconditionally and pushed conditionally
+    // (`MacroRows::finish`). Reads `data` rather than `Nokkvi.settings`, so
+    // the gate is deterministic in tests.
+    let over_cover_style_row = macro_rows.take("general.player_bar_over_cover_style");
+    let card_surface_row = macro_rows.take("general.player_bar_card_surface");
+    let card_position_row = macro_rows.take("general.player_bar_card_position");
+    let auto_hide_row = macro_rows.take("general.player_bar_over_cover_auto_hide");
+    if data.player_bar_over_cover {
+        let insert_at = items
+            .iter()
+            .position(|e| {
+                matches!(e, SettingsEntry::Item(it) if it.key.as_ref() == "general.player_bar_over_cover")
+            })
+            .map_or(items.len(), |pos| pos + 1);
+        let card = OverCoverStyle::from_label(data.player_bar_over_cover_style.as_ref())
+            == OverCoverStyle::Card;
+        let rows = std::iter::once(over_cover_style_row)
+            .chain(card.then_some(card_surface_row))
+            .chain(card.then_some(card_position_row))
+            .chain(std::iter::once(auto_hide_row));
+        items.splice(insert_at..insert_at, rows);
     }
 
     // Stretched-only knob: image fit applies only when the column is
@@ -736,7 +772,13 @@ mod tests {
         let items = build_interface_items(&InterfaceSettingsData::default());
         let style = key_pos(&items, "general.player_bar_style").expect("the style row");
         let volume = key_pos(&items, "general.horizontal_volume").expect("the volume row");
-        assert_eq!(style + 1, volume, "the style opens the Player Bar section");
+        let over = key_pos(&items, "general.player_bar_over_cover").expect("Over the Cover");
+        assert_eq!(style + 1, over, "the style opens the Player Bar section");
+        assert_eq!(
+            over + 1,
+            volume,
+            "where the bar lives, beside what it looks like"
+        );
         let strip = items
             .iter()
             .find_map(|e| match e {
@@ -757,6 +799,51 @@ mod tests {
         };
         let items = build_interface_items(&both);
         assert!(key_pos(&items, "__toggle_mini_player_controls").is_some());
+    }
+
+    /// Over the Cover's style row shows only while it is on, right under its
+    /// toggle; the Card Surface and Card Position rows follow it only for the
+    /// Card style, then Auto-Hide for both styles.
+    #[test]
+    fn the_over_the_cover_rows_show_under_its_toggle_while_it_is_on() {
+        use nokkvi_data::types::player_settings::OverCoverStyle;
+        const STYLE: &str = "general.player_bar_over_cover_style";
+        const SURFACE: &str = "general.player_bar_card_surface";
+        const POSITION: &str = "general.player_bar_card_position";
+        const AUTO_HIDE: &str = "general.player_bar_over_cover_auto_hide";
+
+        let off = build_interface_items(&InterfaceSettingsData::default());
+        assert!(key_pos(&off, STYLE).is_none(), "off: no style row");
+        assert!(key_pos(&off, SURFACE).is_none(), "off: no surface row");
+        assert!(key_pos(&off, POSITION).is_none(), "off: no position row");
+        assert!(key_pos(&off, AUTO_HIDE).is_none(), "off: no Auto-Hide row");
+
+        let card = build_interface_items(&InterfaceSettingsData {
+            player_bar_over_cover: true,
+            player_bar_over_cover_style: OverCoverStyle::Card.as_label().into(),
+            ..Default::default()
+        });
+        let over = key_pos(&card, "general.player_bar_over_cover").expect("Over the Cover");
+        assert_eq!(key_pos(&card, STYLE), Some(over + 1));
+        assert_eq!(key_pos(&card, SURFACE), Some(over + 2));
+        assert_eq!(key_pos(&card, POSITION), Some(over + 3));
+        assert_eq!(key_pos(&card, AUTO_HIDE), Some(over + 4));
+        assert_eq!(
+            key_pos(&card, "general.horizontal_volume"),
+            Some(over + 5),
+            "the rest of the section follows"
+        );
+
+        let bar = build_interface_items(&InterfaceSettingsData {
+            player_bar_over_cover: true,
+            player_bar_over_cover_style: OverCoverStyle::Bar.as_label().into(),
+            ..Default::default()
+        });
+        let over = key_pos(&bar, "general.player_bar_over_cover").expect("Over the Cover");
+        assert_eq!(key_pos(&bar, STYLE), Some(over + 1));
+        assert!(key_pos(&bar, SURFACE).is_none(), "Bar: no surface row");
+        assert!(key_pos(&bar, POSITION).is_none(), "Bar: no position row");
+        assert_eq!(key_pos(&bar, AUTO_HIDE), Some(over + 2), "both styles hide");
     }
 
     /// The ToggleSet appears ONLY in MiniPlayer mode.

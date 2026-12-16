@@ -1060,6 +1060,38 @@ impl QueuePage {
         panel_menu_entries.push(crate::widgets::context_menu::PanelMenuEntry::enter_theater(
             QueueMessage::EnterTheater,
         ));
+        // Over the Cover, while this cover hosts the lifted player bar (or
+        // would with the setting on): the way to turn it off from where it
+        // shows, as the cover panes list it.
+        let bar_entries: Vec<_> = data
+            .bar_over_cover_row
+            .map(|on| {
+                let mut row = crate::widgets::context_menu::PanelMenuEntry::check(
+                    crate::update::pane_settings::PLAYER_BAR_LAYER_LABEL,
+                    on,
+                    QueueMessage::SetBarOverCover(!on),
+                );
+                row.lead = crate::widgets::context_menu::PanelMenuLead::Title(
+                    crate::update::pane_settings::OVER_THE_COVER_TITLE,
+                );
+                row
+            })
+            .into_iter()
+            .collect();
+        // Over the Cover Style, right after that row while the setting is on,
+        // then Auto-Hide.
+        let style_entries = data.bar_over_cover_style.map_or_else(Vec::new, |now| {
+            crate::update::pane_settings::bar_over_cover_style_rows(
+                now,
+                QueueMessage::SetBarOverCoverStyle,
+            )
+        });
+        let auto_hide_entries = data.bar_over_cover_auto_hide.map_or_else(Vec::new, |on| {
+            crate::update::pane_settings::bar_over_cover_auto_hide_rows(
+                on,
+                QueueMessage::SetBarOverCoverAutoHide,
+            )
+        });
         // The MilkDrop preset rows are a group of their own, under a divider.
         let preset_entries = if data.milkdrop_on {
             crate::widgets::context_menu::milkdrop_panel_entries(
@@ -1072,6 +1104,9 @@ impl QueuePage {
         };
         let panel_menu_entries = crate::widgets::context_menu::join_panel_groups(vec![
             panel_menu_entries,
+            bar_entries,
+            style_entries,
+            auto_hide_entries,
             preset_entries,
         ]);
         let (artwork_menu_open, artwork_menu_position, on_artwork_menu_change) =
@@ -1149,11 +1184,9 @@ impl QueuePage {
         let artwork_content = Some(
             iced::widget::hover(
                 panel,
-                crate::widgets::theater_corner::bottom_right(
-                    crate::widgets::theater_corner::corner_button(
-                        crate::widgets::theater_corner::ENTER_ICON,
-                        QueueMessage::EnterTheater,
-                    ),
+                crate::widgets::theater_corner::enter_layer(
+                    QueueMessage::EnterTheater,
+                    data.theater_corner_rise,
                 ),
             )
             .boxed(),

@@ -354,6 +354,13 @@ impl QueuePage {
             QueueMessage::EditPlaylist => (Task::none(), QueueAction::EditPlaylist),
             QueueMessage::QuickSavePlaylist => (Task::none(), QueueAction::SaveAsPlaylist),
             QueueMessage::EnterTheater => (Task::none(), QueueAction::EnterTheater),
+            QueueMessage::SetBarOverCover(on) => (Task::none(), QueueAction::SetBarOverCover(on)),
+            QueueMessage::SetBarOverCoverStyle(style) => {
+                (Task::none(), QueueAction::SetBarOverCoverStyle(style))
+            }
+            QueueMessage::SetBarOverCoverAutoHide(on) => {
+                (Task::none(), QueueAction::SetBarOverCoverAutoHide(on))
+            }
             QueueMessage::Milkdrop(control) => (Task::none(), QueueAction::Milkdrop(control)),
             QueueMessage::RefreshArtwork(album_id) => {
                 (Task::none(), QueueAction::RefreshArtwork(album_id))

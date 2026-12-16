@@ -17,10 +17,10 @@ use crate::{
             ARTWORK_AUTO_MAX_PCT_MAX, ARTWORK_AUTO_MAX_PCT_MIN, ARTWORK_VERTICAL_HEIGHT_PCT_MAX,
             ARTWORK_VERTICAL_HEIGHT_PCT_MIN, AUTOHIDE_TOOLBAR_HEIGHT_MAX,
             AUTOHIDE_TOOLBAR_HEIGHT_MIN, ArtworkColumnMode, ArtworkCover, ArtworkStretchFit,
-            CollapsedAppearance, CoverPaneFit, IconSet, NavDisplayMode, NavLayout, PlayerBarStyle,
-            ScrollbarVisibility, SeekbarStyle, SlotRowHeight, StripClickAction, StripSeparator,
-            TheaterControls, ToolbarStyle, TrackInfoDisplay, UI_SCALE_MAX, UI_SCALE_MIN,
-            UI_SCALE_SLIDER_STEP,
+            CollapsedAppearance, CoverCardPosition, CoverCardSurface, CoverPaneFit, IconSet,
+            NavDisplayMode, NavLayout, OverCoverStyle, PlayerBarStyle, ScrollbarVisibility,
+            SeekbarStyle, SlotRowHeight, StripClickAction, StripSeparator, TheaterControls,
+            ToolbarStyle, TrackInfoDisplay, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_SLIDER_STEP,
         },
         setting_def::Tab,
         settings_data::InterfaceSettingsData,
@@ -367,6 +367,107 @@ define_settings! {
                 read_field: |d| d.player_bar_style.as_ref(),
             },
         },
+        PlayerBarOverCover {
+            key: "general.player_bar_over_cover",
+            value_type: Bool,
+            setter: |mgr, v: bool| mgr.set_player_bar_over_cover(v),
+            toml_apply: |ts, p| p.player_bar_over_cover = ts.player_bar_over_cover,
+            read: |src, out| out.player_bar_over_cover = src.player_bar_over_cover,
+            write: |ps, ts| ts.player_bar_over_cover = ps.player_bar_over_cover,
+            ui_meta: {
+                label: "Over the Cover",
+                category: "Player Bar",
+                subtitle: Some(
+                    "On: while the Queue's cover or a Now Playing, Browsing Art, Visualizer or \
+                     Lyrics pane is on screen, the player bar leaves the bottom edge, and the Now \
+                     Playing card (or the bar itself, by its style) comes up over that cover when \
+                     you point at it or press a playback key, then goes away. Off: the bar stays \
+                     docked where the layout puts it.",
+                ),
+                read_field: |d| d.player_bar_over_cover,
+            },
+        },
+        PlayerBarOverCoverStyle {
+            key: "general.player_bar_over_cover_style",
+            value_type: Enum,
+            setter: |mgr, v: String| {
+                mgr.set_player_bar_over_cover_style(OverCoverStyle::from_label(&v))
+            },
+            toml_apply: |ts, p| p.player_bar_over_cover_style = ts.player_bar_over_cover_style,
+            read: |src, out| out.player_bar_over_cover_style = src.player_bar_over_cover_style,
+            write: |ps, ts| ts.player_bar_over_cover_style = ps.player_bar_over_cover_style,
+            ui_meta: {
+                label: "Over the Cover Style",
+                category: "Player Bar",
+                subtitle: Some(
+                    "Card: a panel inset over the cover with the song, the seek bar, the \
+                     transport and the volume. Bar: the player bar itself, across the bottom \
+                     of the cover.",
+                ),
+                options: OverCoverStyle::LABELS,
+                read_field: |d| d.player_bar_over_cover_style.as_ref(),
+            },
+        },
+        PlayerBarCardSurface {
+            key: "general.player_bar_card_surface",
+            value_type: Enum,
+            setter: |mgr, v: String| {
+                mgr.set_player_bar_card_surface(CoverCardSurface::from_label(&v))
+            },
+            toml_apply: |ts, p| p.player_bar_card_surface = ts.player_bar_card_surface,
+            read: |src, out| out.player_bar_card_surface = src.player_bar_card_surface,
+            write: |ps, ts| ts.player_bar_card_surface = ps.player_bar_card_surface,
+            ui_meta: {
+                label: "Card Surface",
+                category: "Player Bar",
+                subtitle: Some(
+                    "Tinted: the cover's main colour, darkened under light text or lightened \
+                     under dark. Theme: the theme's own raised surface.",
+                ),
+                options: CoverCardSurface::LABELS,
+                read_field: |d| d.player_bar_card_surface.as_ref(),
+            },
+        },
+        PlayerBarCardPosition {
+            key: "general.player_bar_card_position",
+            value_type: Enum,
+            setter: |mgr, v: String| {
+                mgr.set_player_bar_card_position(CoverCardPosition::from_label(&v))
+            },
+            toml_apply: |ts, p| p.player_bar_card_position = ts.player_bar_card_position,
+            read: |src, out| out.player_bar_card_position = src.player_bar_card_position,
+            write: |ps, ts| ts.player_bar_card_position = ps.player_bar_card_position,
+            ui_meta: {
+                label: "Card Position",
+                category: "Player Bar",
+                subtitle: Some(
+                    "Top: along the cover's top edge. Middle: across its middle. Bottom: along \
+                     its bottom edge, or its top edge over a Browsing Art pane following a \
+                     library view, whose details sit at the bottom. Where no cover has room \
+                     for it, the card comes up from the window's bottom edge instead.",
+                ),
+                options: CoverCardPosition::LABELS,
+                read_field: |d| d.player_bar_card_position.as_ref(),
+            },
+        },
+        PlayerBarOverCoverAutoHide {
+            key: "general.player_bar_over_cover_auto_hide",
+            value_type: Bool,
+            setter: |mgr, v: bool| mgr.set_player_bar_over_cover_auto_hide(v),
+            toml_apply: |ts, p| p.player_bar_over_cover_auto_hide = ts.player_bar_over_cover_auto_hide,
+            read: |src, out| out.player_bar_over_cover_auto_hide = src.player_bar_over_cover_auto_hide,
+            write: |ps, ts| ts.player_bar_over_cover_auto_hide = ps.player_bar_over_cover_auto_hide,
+            ui_meta: {
+                label: "Auto-Hide",
+                category: "Player Bar",
+                subtitle: Some(
+                    "On: the card (or the bar) slides away once the pointer rests or leaves the \
+                     cover, and comes back when you point at it or press a playback key. Off: \
+                     it stays up over the cover, even while the window is in the background.",
+                ),
+                read_field: |d| d.player_bar_over_cover_auto_hide,
+            },
+        },
         SeekbarStyleSetting {
             key: "general.seekbar_style",
             value_type: Enum,
@@ -609,12 +710,31 @@ define_settings! {
                 category: "Artwork Column",
                 subtitle: Some(
                     "How the Now Playing and Browsing Art panes of a pane layout size the cover, \
-                     whatever the artwork column's mode · Native keeps its shape with the \
-                     backdrop beside it, Crop to Fill fills the pane and cuts off what does \
+                     whatever the artwork column's mode · Native keeps its shape, the space \
+                     beside it plain or filled by Extend Cover Edges, Crop to Fill fills the pane and cuts off what does \
                      not fit, Stretch fills it edge to edge · also in the cover's right-click menu",
                 ),
                 options: CoverPaneFit::LABELS,
                 read_field: |d| d.cover_pane_fit.as_ref(),
+            },
+        },
+        CoverExtendEdges {
+            key: "general.cover_extend_edges",
+            value_type: Bool,
+            setter: |mgr, v: bool| mgr.set_cover_extend_edges(v),
+            toml_apply: |ts, p| p.cover_extend_edges = ts.cover_extend_edges,
+            read: |src, out| out.cover_extend_edges = src.cover_extend_edges,
+            write: |ps, ts| ts.cover_extend_edges = ps.cover_extend_edges,
+            ui_meta: {
+                label: "Extend Cover Edges",
+                category: "Artwork Column",
+                subtitle: Some(
+                    "With Native Shape, the cover's outer edges stretch across the empty space \
+                     beside it and fade into the backdrop, in the Now Playing and Browsing Art \
+                     panes and Theater Mode · Off leaves the plain backdrop · also in the \
+                     cover's right-click menu",
+                ),
+                read_field: |d| d.cover_extend_edges,
             },
         },
         TheaterCoverFitSetting {
@@ -628,8 +748,8 @@ define_settings! {
                 label: "Theater Cover Fit",
                 category: "Theater",
                 subtitle: Some(
-                    "How Theater Mode sizes the cover · Native keeps its shape with the \
-                     backdrop beside it, Crop to Fill fills the screen and cuts off what does \
+                    "How Theater Mode sizes the cover · Native keeps its shape, the space \
+                     beside it plain or filled by Extend Cover Edges, Crop to Fill fills the screen and cuts off what does \
                      not fit, Stretch fills it edge to edge · also in Theater Mode's \
                      right-click menu",
                 ),
@@ -858,6 +978,11 @@ mod tests {
             nav_hidden_items: Vec::new(),
             player_bar_menu_modes: Vec::new(),
             player_bar_show_active_modes: false,
+            player_bar_over_cover: false,
+            player_bar_over_cover_style: "Card".into(),
+            player_bar_card_surface: "Tinted".into(),
+            player_bar_card_position: "Bottom".into(),
+            player_bar_over_cover_auto_hide: true,
             lock_pane_sizes: false,
             nav_menu_at_end: false,
             scrollbar_visibility: "Always".into(),
@@ -880,6 +1005,7 @@ mod tests {
             artwork_cover: "Show".into(),
             cover_pane_fit: "Native".into(),
             theater_cover_fit: "Native".into(),
+            cover_extend_edges: true,
             theater_controls: "Auto-hide".into(),
             theater_window_fullscreen: false,
             artwork_auto_max_pct: 0.40,
@@ -888,21 +1014,23 @@ mod tests {
         }
     }
 
-    /// 28 entries get ui_meta — 7 Layout + 5 Slot List (autohide toggle +
-    /// collapsed-appearance + hidden-height + grip + scrollbar visibility) +
-    /// 1 Views + 1 Appearance (icon set) + 4 Player Bar (the bar's style, the
-    /// two seek bar styles, Show Active Mode Buttons) + 4 Metadata Strip + 5 Artwork Column
+    /// 39 entries get ui_meta — 7 Layout + 1 Navigation (menu at the end) +
+    /// 6 Slot List (toolbar style + autohide toggle + collapsed-appearance +
+    /// hidden-height + grip + scrollbar visibility) + 1 Views + 1 Appearance
+    /// (icon set) + 9 Player Bar (the bar's style, Over the Cover, its style,
+    /// card surface, card position and Auto-Hide, the two seek bar styles,
+    /// Show Active Mode Buttons) + 4 Metadata Strip + 6 Artwork Column
     /// (mode dropdown + cover art dropdown + cover pane fit dropdown +
-    /// auto-max-pct slider + vertical-height slider) + 3 Theater (cover fit + controls + fills the screen) +
+    /// Extend Cover Edges + auto-max-pct slider + vertical-height slider) + 3 Theater (cover fit + controls + fills the screen) +
     /// 1 Interface Scale slider (Font & Icons). The
     /// mini-player show-volume/show-modes toggles and the 8 ToggleSet sub-keys
     /// (`strip_show_*`, `*_artwork_overlay`) plus the conditional
     /// `artwork_column_stretch_fit` stay hand-written.
     #[test]
-    fn build_interface_tab_settings_items_emits_thirty_three_rows() {
+    fn build_interface_tab_settings_items_emits_thirty_nine_rows() {
         let data = default_interface_data();
         let entries = build_interface_tab_settings_items(&data);
-        assert_eq!(entries.len(), 33);
+        assert_eq!(entries.len(), 39);
         for e in &entries {
             assert!(matches!(e, SettingsEntry::Item(_)));
         }
@@ -1200,12 +1328,18 @@ mod tests {
         assert!(keys.contains(&"general.number_keys_follow_tab_order"));
         assert!(keys.contains(&"general.cover_pane_fit"));
         assert!(keys.contains(&"general.theater_cover_fit"));
+        assert!(keys.contains(&"general.cover_extend_edges"));
         assert!(keys.contains(&"general.lock_pane_sizes"));
         assert!(keys.contains(&"general.nav_menu_at_end"));
         assert!(keys.contains(&"general.player_bar_show_active_modes"));
         assert!(keys.contains(&"general.player_bar_style"));
+        assert!(keys.contains(&"general.player_bar_over_cover"));
+        assert!(keys.contains(&"general.player_bar_over_cover_style"));
+        assert!(keys.contains(&"general.player_bar_card_surface"));
+        assert!(keys.contains(&"general.player_bar_card_position"));
+        assert!(keys.contains(&"general.player_bar_over_cover_auto_hide"));
         assert!(keys.contains(&"general.ui_scale"));
-        assert_eq!(keys.len(), 45);
+        assert_eq!(keys.len(), 51);
     }
 
     /// Read-side: `dump_interface_tab_player_settings` copies the migrated
@@ -1339,6 +1473,18 @@ mod tests {
         assert!(old.mini_player_show_artwork);
     }
 
+    /// Extend Cover Edges ships on, and a config.toml or redb row from
+    /// before it loads it on.
+    #[test]
+    fn extend_cover_edges_ships_on_and_an_old_config_loads_it_on() {
+        assert!(PersistedPlayerSettings::default().cover_extend_edges);
+        assert!(TomlSettings::default().cover_extend_edges);
+        let old: PersistedPlayerSettings = serde_json::from_str("{}").expect("empty row");
+        assert!(old.cover_extend_edges);
+        let old_toml: TomlSettings = toml::from_str("").expect("empty [settings]");
+        assert!(old_toml.cover_extend_edges);
+    }
+
     #[test]
     fn dispatch_mini_player_seekbar_style_leaves_the_bar_style_alone() {
         use crate::types::player_settings::SeekbarStyle;
@@ -1355,6 +1501,74 @@ mod tests {
         let live = mgr.get_player_settings();
         assert_eq!(live.mini_player_seekbar_style, SeekbarStyle::Waveform);
         assert_eq!(live.seekbar_style, SeekbarStyle::Classic);
+    }
+
+    /// Over the Cover Style, Card Surface, Card Position and Auto-Hide: a
+    /// row's value persists through its setter, and config.toml's values
+    /// load and write back.
+    #[test]
+    fn the_over_the_cover_style_card_surface_position_and_auto_hide_persist_and_round_trip() {
+        let (mut mgr, _tmp) = make_test_manager();
+        let live = mgr.get_player_settings();
+        assert_eq!(live.player_bar_over_cover_style, OverCoverStyle::Card);
+        assert_eq!(live.player_bar_card_surface, CoverCardSurface::Tinted);
+        assert_eq!(live.player_bar_card_position, CoverCardPosition::Bottom);
+
+        for (key, val) in [
+            ("general.player_bar_over_cover_style", "Bar"),
+            ("general.player_bar_card_surface", "Theme"),
+            ("general.player_bar_card_position", "Top"),
+        ] {
+            let result = dispatch_interface_tab_setting(
+                key,
+                SettingValue::Enum {
+                    val: val.into(),
+                    options: vec![],
+                },
+                &mut mgr,
+            );
+            assert!(matches!(result, Some(Ok(_))), "{key}: dispatch claimed it");
+        }
+        assert!(live.player_bar_over_cover_auto_hide, "Auto-Hide ships on");
+        let result = dispatch_interface_tab_setting(
+            "general.player_bar_over_cover_auto_hide",
+            SettingValue::Bool(false),
+            &mut mgr,
+        );
+        assert!(
+            matches!(result, Some(Ok(_))),
+            "Auto-Hide: dispatch claimed it"
+        );
+        let live = mgr.get_player_settings();
+        assert_eq!(live.player_bar_over_cover_style, OverCoverStyle::Bar);
+        assert_eq!(live.player_bar_card_surface, CoverCardSurface::Theme);
+        assert_eq!(live.player_bar_card_position, CoverCardPosition::Top);
+        assert!(!live.player_bar_over_cover_auto_hide);
+
+        let ts: TomlSettings = toml::from_str(
+            "player_bar_over_cover_style = \"bar\"\nplayer_bar_card_surface = \"theme\"\n\
+             player_bar_card_position = \"middle\"\nplayer_bar_over_cover_auto_hide = false\n",
+        )
+        .expect("parse [settings]");
+        let mut p = PersistedPlayerSettings::default();
+        assert!(p.player_bar_over_cover_auto_hide, "absent, it is on");
+        apply_toml_interface_tab(&ts, &mut p);
+        assert_eq!(p.player_bar_over_cover_style, OverCoverStyle::Bar);
+        assert_eq!(p.player_bar_card_surface, CoverCardSurface::Theme);
+        assert_eq!(p.player_bar_card_position, CoverCardPosition::Middle);
+        assert!(!p.player_bar_over_cover_auto_hide);
+
+        let mut live = crate::types::player_settings::LivePlayerSettings::default();
+        live.player_bar_over_cover_style = p.player_bar_over_cover_style;
+        live.player_bar_card_surface = p.player_bar_card_surface;
+        live.player_bar_card_position = p.player_bar_card_position;
+        live.player_bar_over_cover_auto_hide = p.player_bar_over_cover_auto_hide;
+        let mut back = TomlSettings::default();
+        write_interface_tab_toml(&live, &mut back);
+        assert_eq!(back.player_bar_over_cover_style, OverCoverStyle::Bar);
+        assert_eq!(back.player_bar_card_surface, CoverCardSurface::Theme);
+        assert_eq!(back.player_bar_card_position, CoverCardPosition::Middle);
+        assert!(!back.player_bar_over_cover_auto_hide);
     }
 
     /// Player Bar Above is the shipped metadata strip: the Mini Player's

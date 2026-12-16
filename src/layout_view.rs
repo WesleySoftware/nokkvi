@@ -564,7 +564,7 @@ impl Nokkvi {
                     if self.layout.adding_tab != Some(pane)
                         && self.layout.choosing_panel != Some(pane) =>
                 {
-                    player_bar_pane(panel_bar.borrow_mut().take())
+                    player_bar_pane(panel_bar.borrow_mut().take(), self.grid_bar_lifted())
                 }
                 PanelKind::Main
                 | PanelKind::View(_)
@@ -923,7 +923,7 @@ impl Nokkvi {
             PanelKind::SeekBar => self.seek_bar_pane(),
             // The grid hands this pane the player bar `home_view` built
             // (`player_bar_pane`); nothing else draws here.
-            PanelKind::PlayerBar => player_bar_pane(None),
+            PanelKind::PlayerBar => player_bar_pane(None, self.grid_bar_lifted()),
             PanelKind::Navigation => self.navigation_pane(),
             PanelKind::Empty => empty_pane_picker(pane, placeable),
         }
@@ -948,11 +948,11 @@ impl Nokkvi {
             // captures only its left press.
             iced::widget::hover(
                 playing,
-                crate::widgets::theater_corner::bottom_right(
-                    crate::widgets::theater_corner::corner_button(
-                        crate::widgets::theater_corner::ENTER_ICON,
-                        Message::Theater(crate::app_message::TheaterMessage::Toggle),
-                    ),
+                crate::widgets::theater_corner::enter_layer(
+                    Message::Theater(crate::app_message::TheaterMessage::Toggle),
+                    surface
+                        .panel()
+                        .map_or(Some(0.0), |kind| self.theater_corner_rise_on(kind)),
                 ),
             )
             .boxed()
@@ -997,11 +997,11 @@ impl Nokkvi {
     /// While it is on screen no view in a pane draws an artwork column
     /// (`SlotListChrome::show_artwork`), so each panel is drawn once.
     pub(crate) fn artwork_pane(&self) -> Element<'_, Message> {
-        use crate::{state::ArtSubject, widgets::base_slot_list_layout::PanelShape};
+        use crate::state::ArtSubject;
         let Some(ArtSubject::View(view)) = self.artwork_pane_subject() else {
             return self.playing_pane(PlayingSurface::Artwork);
         };
-        let shape = PanelShape::CoverPane(theme::cover_pane_fit());
+        let shape = self.cover_pane_shape();
         let Some(parts) = self.artwork_view_parts(view, shape) else {
             return self.playing_pane(PlayingSurface::Artwork);
         };
@@ -1883,8 +1883,27 @@ impl Nokkvi {
 /// The Player Bar panel: the bar across the pane, centred in its height on
 /// the bar's own background. `None` (the bar is drawn elsewhere this frame)
 /// leaves the background.
-fn player_bar_pane<'a>(bar: Option<Element<'a, Message>>) -> Element<'a, Message> {
-    let bar = bar.unwrap_or_else(|| Space::new().width(Length::Fill).height(0.0).boxed());
+///
+/// While the bar is lifted over a cover (Over the Cover) the pane has no bar
+/// to draw: it steps aside outside the editor, and under it says where the
+/// bar went (`lifted`), so it can be removed or kept for when the setting is
+/// off.
+fn player_bar_pane<'a>(bar: Option<Element<'a, Message>>, lifted: bool) -> Element<'a, Message> {
+    let bar = bar.unwrap_or_else(|| {
+        if lifted {
+            container(
+                text("Over the Cover: the player bar leaves this pane")
+                    .size(12)
+                    .font(theme::ui_font())
+                    .color(theme::fg3()),
+            )
+            .width(Length::Fill)
+            .center_x(Length::Fill)
+            .boxed()
+        } else {
+            Space::new().width(Length::Fill).height(0.0).boxed()
+        }
+    });
     container(bar)
         .width(Length::Fill)
         .height(Length::Fill)

@@ -359,6 +359,13 @@ impl LibraryPage {
     ];
 }
 
+/// The toast strip's text size, its padding above and below the line, and
+/// its border: what rides above the bottom chrome reads them
+/// (`bar_over_cover::TOAST_BAND`).
+pub(crate) const TOAST_TEXT_SIZE: f32 = 14.0;
+pub(crate) const TOAST_PAD_Y: f32 = 4.0;
+pub(crate) const TOAST_BORDER: f32 = 1.0;
+
 /// What [`Nokkvi::playing_cover`] resolves: the playing item and whichever of
 /// its artwork handles the session caches hold.
 pub(crate) struct PlayingCover<'a> {
@@ -634,8 +641,8 @@ impl Nokkvi {
     ///
     /// Lowered, the current view's Horizontal artwork column runs the
     /// window's full height, and the chrome above and below the view (the top
-    /// nav bar, the top metadata strip row, the player bar) docks beside it,
-    /// over the slot list only. The returned width is the slot list's:
+    /// nav bar, the top metadata strip row, the player bar unless Over the
+    /// Cover lifts it) docks beside it, over the slot list only. The returned width is the slot list's:
     /// `home_view` sizes that chrome to it and the view pins its slot-list
     /// column to it (`ArtworkBleed::bottom`), so the edges meet.
     ///
@@ -819,10 +826,16 @@ impl Nokkvi {
         // A bar that is a pane's own panel is drawn scaled up to the pane
         // (`player_bar_scale`), so it lays out in that much less width.
         let player_bar_scale = self.player_bar_scale();
-        let player_bar_width = lowered_bar_width.or_else(|| {
-            self.chrome_pane_width(Chrome::PlayerBar)
-                .map(|width| width / player_bar_scale)
-        });
+        // Over the Cover: a bar lifted off its dock is drawn in a layer of
+        // its own, at its host's width (`lifted_bar_layer`).
+        let lifted_box = self.lifted_bar_box();
+        let player_bar_width = match lifted_box {
+            Some((host, _)) => Some(host.width),
+            None => lowered_bar_width.or_else(|| {
+                self.chrome_pane_width(Chrome::PlayerBar)
+                    .map(|width| width / player_bar_scale)
+            }),
+        };
 
         // Optional radio metadata mapping
         let (radio_name, icy_artist, icy_title) = match &self.active_playback {
@@ -1057,11 +1070,21 @@ impl Nokkvi {
         } else {
             build_top_strip(false)
         };
-        let player_bar = self.player_bar_with_menu(
-            widgets::player_bar(&player_bar_data, player_strip)
-                .map(Message::PlayerBar)
-                .boxed(),
-        );
+        // Over the Cover's Card style: the Now Playing card in the bar's
+        // place (on its cover, or floating), under its own right-click menu.
+        let card_place = self.cover_card_place();
+        let player_bar = match card_place {
+            Some(place) => self.cover_card_with_menu(
+                self.cover_card(&player_bar_data, place)
+                    .map(Message::PlayerBar)
+                    .boxed(),
+            ),
+            None => self.player_bar_with_menu(
+                widgets::player_bar(&player_bar_data, player_strip)
+                    .map(Message::PlayerBar)
+                    .boxed(),
+            ),
+        };
         // Each bar goes where the pane layout docks it (`chrome_place`): a
         // window edge, around the content, or an edge of one pane, inside
         // the grid. On a shared edge the navigation is the outer one. While
@@ -1070,9 +1093,16 @@ impl Nokkvi {
         let mut window_bottom: Vec<Element<'_, Message>> = Vec::new();
         let mut pane_chrome: Vec<crate::layout_view::PaneChrome<'_>> = Vec::new();
         let mut panel_bar: Option<Element<'_, Message>> = None;
+        let (docked_bar, lifted_bar) = match lifted_box {
+            Some(_) => (None, Some(player_bar)),
+            // Lifted but withheld in the editor: drawn in neither place (its
+            // dock keeps no room for it).
+            None if self.bar_withheld() => (None, None),
+            None => (Some(player_bar), None),
+        };
         let bars = [
             (Chrome::NavBar, top_chrome),
-            (Chrome::PlayerBar, Some(player_bar)),
+            (Chrome::PlayerBar, docked_bar),
         ];
         for (chrome, bar) in bars {
             let Some(bar) = bar else {
@@ -1156,6 +1186,11 @@ impl Nokkvi {
         // list only, clear of the artwork column.
         let stack =
             self.bottom_band_layers(Stack::new().push(base_layer), self.bottom_chrome_reserve());
+        // The lifted player bar: one layer at a fixed index, there or not.
+        let stack = stack.push(match card_place {
+            Some(place) => self.cover_card_layer(lifted_bar, place),
+            None => self.lifted_bar_layer(lifted_bar, lifted_box),
+        });
         // Where a bar carried in the layout editor would land.
         let stack = match self.chrome_drop_highlight() {
             Some(highlight) => stack.push(highlight),
@@ -1166,6 +1201,153 @@ impl Nokkvi {
             .into_iter()
             .fold(stack, Stack::push)
             .boxed()
+    }
+
+    /// The player bar lifted over a cover (Over the Cover), or a placeholder
+    /// while it is docked, so the home stack keeps one layer count. The bar
+    /// is placed on its host's edge (`lifted_bar_box`) inside a box the size
+    /// of the host, whose `OverflowPin` scissors it to the host for real
+    /// (a container's `clip` is no scissor), and slides off that edge as it
+    /// hides (`TransientChrome`, translated, never resized). It is opaque to
+    /// the pointer over its own rectangle while it shows: a press, a wheel
+    /// or a right-click on it never reaches the cover underneath, while the
+    /// cover keeps everything outside it (its own right-click menu
+    /// included). Hidden or sliding away it takes no new press, hover or
+    /// wheel (`PointerGate`), and the gate's bounds are the host, so the part
+    /// of a sliding bar past the host's edge takes none either; a drag it
+    /// took while shown keeps the pointer to its release.
+    fn lifted_bar_layer<'a>(
+        &self,
+        bar: Option<Element<'a, Message>>,
+        place: Option<(iced::Rectangle, crate::update::bar_over_cover::LiftEdge)>,
+    ) -> Element<'a, Message> {
+        use crate::{
+            state::TransientChrome,
+            widgets::{overflow_pin::OverflowPin, pointer_gate::PointerGate},
+        };
+        let (Some(bar), Some((host, edge))) = (bar, place) else {
+            return iced::widget::Space::new()
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .boxed();
+        };
+        let bar_at = crate::update::bar_over_cover::bar_slid_rect(
+            host,
+            edge,
+            self.lifted_bar.offset(std::time::Instant::now()),
+        );
+        let in_host = container(PointerGate::new(
+            OverflowPin::new(iced::widget::opaque(bar))
+                .position(iced::Point::new(0.0, bar_at.y - host.y)),
+            self.lifted_bar.chrome.is_shown(),
+        ))
+        .width(Length::Fixed(host.width))
+        .height(Length::Fixed(host.height));
+        OverflowPin::new(in_host)
+            .position(iced::Point::new(host.x, host.y))
+            .boxed()
+    }
+
+    /// The Now Playing card at `place`, or the docked placeholder: the
+    /// lifted bar's layer for the Card style. The box is the card's clip
+    /// (`place.clip`: the cover, or the card's own slot in the middle), so
+    /// its `OverflowPin` scissors the card to it and its `PointerGate` takes
+    /// the pointer only inside it, and the card rises into place from past
+    /// the cover's edge or from under its slot
+    /// ([`crate::widgets::cover_card::card_slid_rect`]) as the bar slides.
+    fn cover_card_layer<'a>(
+        &self,
+        card: Option<Element<'a, Message>>,
+        place: crate::update::bar_over_cover::CardPlace,
+    ) -> Element<'a, Message> {
+        use crate::{
+            state::TransientChrome,
+            widgets::{cover_card, overflow_pin::OverflowPin, pointer_gate::PointerGate},
+        };
+        let Some(card) = card else {
+            return iced::widget::Space::new()
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .boxed();
+        };
+        let clip = place.clip;
+        let card_at = cover_card::card_slid_rect(
+            place.area,
+            place.position,
+            self.lifted_bar.offset(std::time::Instant::now()),
+        );
+        let in_clip = container(PointerGate::new(
+            OverflowPin::new(iced::widget::opaque(card))
+                .position(iced::Point::new(card_at.x - clip.x, card_at.y - clip.y)),
+            self.lifted_bar.chrome.is_shown(),
+        ))
+        .width(Length::Fixed(clip.width))
+        .height(Length::Fixed(clip.height));
+        OverflowPin::new(in_clip)
+            .position(iced::Point::new(clip.x, clip.y))
+            .boxed()
+    }
+
+    /// The card's heart: the playing song's star, `None` with no song
+    /// playing (a station, nothing queued), where the card draws none.
+    pub(crate) fn cover_card_starred(&self) -> Option<bool> {
+        self.playing()
+            .song()
+            .map(|_| self.is_current_track_starred())
+    }
+
+    /// The Now Playing card for the cover `place` names, on the ground the
+    /// Card Surface setting picks.
+    fn cover_card(
+        &self,
+        bar: &widgets::PlayerBarViewData,
+        place: crate::update::bar_over_cover::CardPlace,
+    ) -> Element<'static, widgets::PlayerBarMessage> {
+        use crate::widgets::cover_card::{self, CoverCardData};
+        let rest = cover_card::card_rect(place.area, place.position);
+        cover_card::cover_card(CoverCardData {
+            bar,
+            starred: self.cover_card_starred(),
+            song_menu: crate::widgets::context_menu::open_state_for(
+                self.open_menu.as_ref(),
+                &crate::app_message::ContextMenuId::CoverCardSong,
+            ),
+            has_local_path: !self.settings.local_music_path.is_empty(),
+            ground: self.cover_card_ground(place.host),
+            size: rest.size(),
+            cover: place.area.size(),
+            at_top: place.at_top(),
+        })
+    }
+
+    /// The card's ground: the Card Surface setting, read against what the
+    /// cover's tint job has read. Over a cover that is not the playing one
+    /// (Browsing Art following a view) it is Theme whatever the setting: the
+    /// playing cover's colour there would be another album's. Floating
+    /// (`host` `None`) it keeps the setting: the colour is the playing
+    /// song's, which the card names, and no other picture sits under it to
+    /// contradict it. Tinted is Theme until the cover's colour is read, then
+    /// fades it in.
+    fn cover_card_ground(
+        &self,
+        host: Option<crate::update::bar_over_cover::BarHost>,
+    ) -> crate::widgets::cover_card::CardGround {
+        use nokkvi_data::types::player_settings::CoverCardSurface;
+
+        use crate::widgets::cover_card::CardGround;
+        if self.settings.player_bar_card_surface == CoverCardSurface::Theme
+            || host.is_some_and(|host| !self.host_shows_playing_cover(host))
+        {
+            return CardGround::Theme;
+        }
+        let light = crate::theme::is_light_mode();
+        self.cover_card_tint().and_then(|t| t.tint).map_or(
+            CardGround::Theme,
+            |(dark, light_tone)| CardGround::Tinted {
+                color: if light { light_tone } else { dark },
+                shown: self.cover_card_ground_shown(std::time::Instant::now()),
+            },
+        )
     }
 
     /// Theater Mode's layout (see `update/theater.rs`). A fixed four-layer
@@ -1179,16 +1361,39 @@ impl Nokkvi {
     /// keeps its own right press (the metadata strip's song menu).
     fn player_bar_with_menu<'a>(&'a self, bar: Element<'a, Message>) -> Element<'a, Message> {
         use nokkvi_data::types::pane_layout::PanelKind;
-
-        use crate::{app_message::ContextMenuId, widgets::context_menu};
-        let entries = context_menu::join_panel_groups(self.pane_setting_menu(PanelKind::PlayerBar));
-        let (is_open, position, on_change) = context_menu::panel_menu_open_state(
-            ContextMenuId::PlayerBar,
-            self.open_menu.as_ref(),
-            Message::SetOpenMenu,
-        );
-        context_menu::context_menu(
+        self.chrome_with_settings_menu(
             bar,
+            crate::app_message::ContextMenuId::PlayerBar,
+            self.pane_setting_menu(PanelKind::PlayerBar),
+        )
+    }
+
+    /// The Now Playing card under its own right-click menu
+    /// (`cover_card_menu`: the settings that shape the card, none of the
+    /// docked bar's). Its song row keeps its own right press (the song's
+    /// menu, `widgets::cover_card`).
+    fn cover_card_with_menu<'a>(&'a self, card: Element<'a, Message>) -> Element<'a, Message> {
+        self.chrome_with_settings_menu(
+            card,
+            crate::app_message::ContextMenuId::CoverCard,
+            self.cover_card_menu(),
+        )
+    }
+
+    /// `base` under a right-click menu of settings `groups`, as `id`. A menu
+    /// inside `base` keeps its own right press.
+    fn chrome_with_settings_menu<'a>(
+        &'a self,
+        base: Element<'a, Message>,
+        id: crate::app_message::ContextMenuId,
+        groups: Vec<Vec<widgets::context_menu::PanelMenuEntry<Message>>>,
+    ) -> Element<'a, Message> {
+        use crate::widgets::context_menu;
+        let entries = context_menu::join_panel_groups(groups);
+        let (is_open, position, on_change) =
+            context_menu::panel_menu_open_state(id, self.open_menu.as_ref(), Message::SetOpenMenu);
+        context_menu::context_menu(
+            base,
             entries,
             |entry, _length| entry.view(),
             is_open,
@@ -1419,11 +1624,13 @@ impl Nokkvi {
             groups.extend(self.pane_setting_menu(panel));
         } else if !self.playing_cover_hidden(surface) {
             // Theater Mode is no pane: its menu lists its own cover fit,
-            // while it shows the cover as a picture.
+            // while it shows the cover as a picture, and at Native Shape
+            // whether the cover's edges fill the screen beside it.
             groups.push(Self::cover_fit_rows(
                 crate::update::pane_settings::PaneSetting::TheaterCoverFit,
                 crate::theme::theater_cover_fit(),
             ));
+            groups.push(self.theater_extend_edges_rows());
         }
         groups.push(preset_group);
         let entries = crate::widgets::context_menu::join_panel_groups(groups);
@@ -1460,11 +1667,27 @@ impl Nokkvi {
         }
         match surface {
             PlayingSurface::Theater => PanelShape::CoverPane(crate::theme::theater_cover_fit()),
-            PlayingSurface::NowPlaying | PlayingSurface::Artwork => {
-                PanelShape::CoverPane(crate::theme::cover_pane_fit())
-            }
+            PlayingSurface::NowPlaying | PlayingSurface::Artwork => self.cover_pane_shape(),
             // Never reached: these two always hide the cover.
             PlayingSurface::Visualizer | PlayingSurface::Lyrics => PanelShape::Fill,
+        }
+    }
+
+    /// The shape of a pane that shows a cover at Cover Pane Fit: Now
+    /// Playing, Browsing Art on the playing song or following a view. While
+    /// a pane is held in the layout editor a Native cover leaves the
+    /// backdrop beside it plain ([`PanelShape::PlainNative`]), so the drop
+    /// region `pane_grid` paints under the panes shows in the bands, as it
+    /// did before Extend Cover Edges. Theater Mode never has the editor open.
+    ///
+    /// [`PanelShape::PlainNative`]: crate::widgets::base_slot_list_layout::PanelShape::PlainNative
+    pub(crate) fn cover_pane_shape(&self) -> crate::widgets::base_slot_list_layout::PanelShape {
+        use nokkvi_data::types::player_settings::CoverPaneFit;
+
+        use crate::widgets::base_slot_list_layout::PanelShape;
+        match crate::theme::cover_pane_fit() {
+            CoverPaneFit::Native if self.lifted_pane().is_some() => PanelShape::PlainNative,
+            fit => PanelShape::CoverPane(fit),
         }
     }
 
@@ -1723,7 +1946,7 @@ impl Nokkvi {
             let toast_text = iced::widget::text(&toast.message)
                 .color(crate::theme::toast_level_color(toast.level))
                 .font(crate::theme::ui_font())
-                .size(14)
+                .size(TOAST_TEXT_SIZE)
                 .width(Length::Fill)
                 .align_x(h_align);
 
@@ -1740,6 +1963,7 @@ impl Nokkvi {
                 (1.0 - offset) * widgets::player_bar::player_bar_height() + 12.0
             } else if self.screen == Screen::Home {
                 self.bottom_chrome_reserve()
+                    .max(self.lifted_bar_on_window_bottom())
             } else {
                 12.0 // Just a bit of margin from bottom
             };
@@ -1747,12 +1971,12 @@ impl Nokkvi {
             let (left_inset, right_inset) = self.toast_insets();
             let toast_bar = container(
                 container(toast_text)
-                    .padding([4, 12])
+                    .padding([TOAST_PAD_Y, 12.0])
                     .style(|_theme: &iced::Theme| container::Style {
                         background: Some(crate::theme::bg0_hard().into()),
                         border: iced::Border {
                             color: crate::theme::bg3(),
-                            width: 1.0,
+                            width: TOAST_BORDER,
                             radius: crate::theme::ui_border_radius(),
                         },
                         ..Default::default()
@@ -2691,6 +2915,17 @@ impl Nokkvi {
             self.over_cover_overlays_for(crate::update::layout::OverCoverHost::Queue);
         let chrome = self.queue_chrome_inputs();
         views::QueueViewData {
+            theater_corner_rise: self
+                .theater_corner_rise(crate::update::bar_over_cover::BarHost::QueueArtwork),
+            bar_over_cover_row: self
+                .queue_column_lists_bar_over_cover()
+                .then_some(self.settings.player_bar_over_cover),
+            bar_over_cover_style: (self.queue_column_lists_bar_over_cover()
+                && self.settings.player_bar_over_cover)
+                .then(|| self.settings.player_bar_over_cover_style.as_label()),
+            bar_over_cover_auto_hide: (self.queue_column_lists_bar_over_cover()
+                && self.settings.player_bar_over_cover)
+                .then_some(self.settings.player_bar_over_cover_auto_hide),
             queue_songs: self.filter_queue_songs(),
             album_art: &self.artwork.album_art.snapshot,
             placeholders: &self.artwork.placeholders.snapshot,

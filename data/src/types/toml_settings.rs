@@ -11,13 +11,14 @@ use crate::{
     types::{
         player_settings::{
             ArtworkColumnMode, ArtworkCover, ArtworkResolution, ArtworkStretchFit, BitPerfectMode,
-            CollapsedAppearance, CoverPaneFit, CrossfadeCurve, EnterBehavior, FadeOnSkip, IconSet,
-            LibraryPageSize, LyricsAlignment, LyricsBackdropBlur, LyricsMode, LyricsOtherLines,
-            LyricsWordHighlight, NavDisplayMode, NavLayout, NormalizationLevel, PlayerBarStyle,
-            RatingReminderTrigger, RoundedMode, ScrollbarVisibility, SeekbarStyle, SlotRowHeight,
-            SongChangeNotification, StreamFormat, StreamMaxBitrate, StripClickAction,
-            TheaterControls, ToolbarStyle, TrackArtwork, TrackInfoDisplay, VerboseConfig,
-            VisualizationMode, VolumeNormalizationMode, deserialize_bit_perfect_with_bool_compat,
+            CollapsedAppearance, CoverCardPosition, CoverCardSurface, CoverPaneFit, CrossfadeCurve,
+            EnterBehavior, FadeOnSkip, IconSet, LibraryPageSize, LyricsAlignment,
+            LyricsBackdropBlur, LyricsMode, LyricsOtherLines, LyricsWordHighlight, NavDisplayMode,
+            NavLayout, NormalizationLevel, OverCoverStyle, PlayerBarStyle, RatingReminderTrigger,
+            RoundedMode, ScrollbarVisibility, SeekbarStyle, SlotRowHeight, SongChangeNotification,
+            StreamFormat, StreamMaxBitrate, StripClickAction, TheaterControls, ToolbarStyle,
+            TrackArtwork, TrackInfoDisplay, VerboseConfig, VisualizationMode,
+            VolumeNormalizationMode, deserialize_bit_perfect_with_bool_compat,
             deserialize_rounded_mode_with_bool_compat, deserialize_string_list_lenient,
             deserialize_verbose_config_with_bool_compat,
         },
@@ -84,6 +85,8 @@ pub struct TomlSettings {
     pub cover_pane_fit: CoverPaneFit,
     #[serde(default)]
     pub theater_cover_fit: CoverPaneFit,
+    /// Whether a Native Shape cover's edges stretch across the backdrop.
+    pub cover_extend_edges: bool,
     #[serde(default)]
     pub theater_controls: TheaterControls,
     #[serde(default)]
@@ -160,6 +163,16 @@ pub struct TomlSettings {
     /// Whether a mode button kept in the menu shows in the bar while its
     /// mode is on.
     pub player_bar_show_active_modes: bool,
+    /// Whether the player bar shows over the cover (Over the Cover).
+    pub player_bar_over_cover: bool,
+    /// What Over the Cover draws over the cover (default Card).
+    pub player_bar_over_cover_style: OverCoverStyle,
+    /// What the Over the Cover card is drawn on (default Tinted).
+    pub player_bar_card_surface: CoverCardSurface,
+    /// Where the Over the Cover card sits on its cover (default Bottom).
+    pub player_bar_card_position: CoverCardPosition,
+    /// Whether the Over the Cover card or bar slides away when idle.
+    pub player_bar_over_cover_auto_hide: bool,
     /// Whether 1 to 7 open the tab in that place instead of a fixed view.
     pub number_keys_follow_tab_order: bool,
     /// The window's pane layout as a spec; empty = the main view alone.
@@ -473,6 +486,7 @@ impl Default for TomlSettings {
             artwork_cover: ArtworkCover::default(),
             cover_pane_fit: CoverPaneFit::default(),
             theater_cover_fit: CoverPaneFit::default(),
+            cover_extend_edges: true,
             theater_controls: TheaterControls::default(),
             theater_window_fullscreen: false,
             artwork_column_width_pct: default_artwork_column_width_pct(),
@@ -498,6 +512,11 @@ impl Default for TomlSettings {
             nav_hidden_items: Vec::new(),
             player_bar_menu_modes: Vec::new(),
             player_bar_show_active_modes: false,
+            player_bar_over_cover: false,
+            player_bar_over_cover_style: OverCoverStyle::default(),
+            player_bar_card_surface: CoverCardSurface::default(),
+            player_bar_card_position: CoverCardPosition::default(),
+            player_bar_over_cover_auto_hide: true,
             number_keys_follow_tab_order: false,
             pane_layout: String::new(),
             saved_layouts: Vec::new(),

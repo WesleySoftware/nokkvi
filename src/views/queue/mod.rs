@@ -139,6 +139,22 @@ pub struct QueueViewData<'a> {
     /// the sheet's cover for the centered row's). Otherwise it follows the
     /// centered row.
     pub cover_locks_to_playing: bool,
+    /// Where Theater Mode's corner icon sits (`Nokkvi::theater_corner_rise`):
+    /// that far above the cover's corner, riding above the player bar lifted
+    /// over this cover (Over the Cover), or `None` while that bar is down
+    /// (the icon goes with it).
+    pub theater_corner_rise: Option<f32>,
+    /// The Over the Cover setting while this cover hosts the lifted player
+    /// bar or would with it on (`Nokkvi::bar_would_host`): the cover's menu
+    /// lists it as its Over the Cover row. `None`: no row.
+    pub bar_over_cover_row: Option<bool>,
+    /// The Over the Cover Style in force (its label) while the menu lists the
+    /// Over the Cover row with the setting on: the style group follows that
+    /// row, as on the cover panes. `None`: no group.
+    pub bar_over_cover_style: Option<&'static str>,
+    /// Over the Cover's Auto-Hide while the style group is listed: its row
+    /// follows that group. `None`: no row.
+    pub bar_over_cover_auto_hide: Option<bool>,
     /// MilkDrop is the over-cover mode: the cover menu gains the preset rows.
     pub milkdrop_on: bool,
     pub milkdrop_locked: bool,
@@ -333,6 +349,13 @@ pub enum QueueMessage {
     RefreshArtwork(String),
     /// Enter Theater Mode (the cover's corner icon and its menu row).
     EnterTheater,
+    /// The cover menu's Over the Cover row: turn the setting on or off.
+    SetBarOverCover(bool),
+    /// The cover menu's Over the Cover Style row: the style, by its label.
+    SetBarOverCoverStyle(&'static str),
+    /// The cover menu's Auto-Hide row: turn Over the Cover's Auto-Hide on
+    /// or off.
+    SetBarOverCoverAutoHide(bool),
     /// A MilkDrop preset control from the cover's menu (bubbled to the root).
     Milkdrop(crate::app_message::MilkdropControl),
     /// Navigate to a view and apply an ID filter
@@ -420,9 +443,12 @@ pub enum QueueAction {
     OpenBrowsingPanel, // toggle the library browser panel
     /// A row menu's shared entry (`views::row_menu`).
     Row(crate::views::RowAction),
-    EditPlaylist,           // enter edit mode from playlist context bar
-    RefreshArtwork(String), // album_id - refresh artwork from server
-    EnterTheater,           // enter Theater Mode from the now-playing cover
+    EditPlaylist,                       // enter edit mode from playlist context bar
+    RefreshArtwork(String),             // album_id - refresh artwork from server
+    EnterTheater,                       // enter Theater Mode from the now-playing cover
+    SetBarOverCover(bool),              // the cover menu's Over the Cover row
+    SetBarOverCoverStyle(&'static str), // the cover menu's Over the Cover Style row (its label)
+    SetBarOverCoverAutoHide(bool),      // the cover menu's Auto-Hide row
     Milkdrop(crate::app_message::MilkdropControl), // a MilkDrop preset control
     NavigateAndFilter(crate::View, nokkvi_data::types::filter::LibraryFilter), // Navigate to target view and filter
     NavigateAndExpandAlbum(String), // album_id - navigate to Albums and auto-expand

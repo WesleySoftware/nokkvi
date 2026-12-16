@@ -64,6 +64,15 @@ impl Nokkvi {
             nav_hidden_items: self.settings.nav_hidden_items.clone(),
             player_bar_menu_modes: self.settings.player_bar_menu_modes.clone(),
             player_bar_show_active_modes: self.settings.player_bar_show_active_modes,
+            player_bar_over_cover: self.settings.player_bar_over_cover,
+            player_bar_over_cover_style: self
+                .settings
+                .player_bar_over_cover_style
+                .as_label()
+                .into(),
+            player_bar_card_surface: self.settings.player_bar_card_surface.as_label().into(),
+            player_bar_card_position: self.settings.player_bar_card_position.as_label().into(),
+            player_bar_over_cover_auto_hide: self.settings.player_bar_over_cover_auto_hide,
             lock_pane_sizes: self.settings.lock_pane_sizes,
             nav_menu_at_end: self.settings.nav_menu_at_end,
             scrollbar_visibility: crate::theme::scrollbar_visibility().as_label().into(),
@@ -88,6 +97,7 @@ impl Nokkvi {
             artwork_cover: crate::theme::artwork_cover().as_label().into(),
             cover_pane_fit: crate::theme::cover_pane_fit().as_label().into(),
             theater_cover_fit: crate::theme::theater_cover_fit().as_label().into(),
+            cover_extend_edges: crate::theme::cover_extend_edges(),
             theater_controls: self.settings.theater_controls.as_label().into(),
             theater_window_fullscreen: self.settings.theater_window_fullscreen,
             artwork_auto_max_pct: f64::from(crate::theme::artwork_auto_max_pct()),

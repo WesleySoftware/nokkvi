@@ -36,7 +36,6 @@ use crate::{
     },
     theme,
     widgets::{
-        player_bar::player_bar_height,
         side_nav_bar::side_nav_total_width,
         slot_list::top_chrome_height,
         track_info_strip::{STRIP_HEIGHT, STRIP_HEIGHT_WITH_SEPARATOR},
@@ -216,7 +215,7 @@ pub(crate) enum SideNavPlace {
 
 /// The least height of a Track Info pane: its three lines and the format
 /// at their smallest.
-const TRACK_INFO_MIN_HEIGHT: f32 = 72.0;
+pub(crate) const TRACK_INFO_MIN_HEIGHT: f32 = 72.0;
 /// How thick a split's hairline is.
 pub(crate) const PANE_LINE: f32 = 1.0;
 /// How far into the gap between two panes the hairline sits: a whole pixel,
@@ -438,6 +437,10 @@ impl Nokkvi {
     /// their own height, and the seek bar is one slim row.
     fn panel_min_heights(&self, kind: PanelKind) -> (f32, f32) {
         match kind {
+            // Lifted over a cover, the bar's pane steps aside
+            // (`bar_pane_steps_aside`); under the open editor it is a strip
+            // with a hint.
+            PanelKind::PlayerBar if self.grid_bar_lifted() => (STRIP_HEIGHT, STRIP_HEIGHT),
             PanelKind::PlayerBar => {
                 let bar = self.grid_chrome_height(Chrome::PlayerBar);
                 (bar, bar)
@@ -508,6 +511,28 @@ impl Nokkvi {
         match node {
             pane_grid::Node::Pane(pane) => self.pane_min_size(*pane, editor),
             pane_grid::Node::Split { id, axis, a, b, .. } => {
+                // A Player Bar pane that steps aside for the lifted bar
+                // asks for nothing, but the split still lays its gap out
+                // (`fit_node` gives the other side the length less the gap),
+                // so the split asks for that: a short pane beside it (the
+                // owner's Metadata Strip) keeps its whole minimum.
+                if !editor {
+                    let aside = |side: &pane_grid::Node| matches!(side, pane_grid::Node::Pane(pane) if self.bar_pane_steps_aside(*pane));
+                    let kept = if aside(a) {
+                        Some(b)
+                    } else if aside(b) {
+                        Some(a)
+                    } else {
+                        None
+                    };
+                    if let Some(kept) = kept {
+                        let kept = self.node_min_size(kept, editor);
+                        return match axis {
+                            Axis::Vertical => Size::new(kept.width + PANE_SPACING, kept.height),
+                            Axis::Horizontal => Size::new(kept.width, kept.height + PANE_SPACING),
+                        };
+                    }
+                }
                 // A side that steps aside when it has no room asks for
                 // none: the split needs what its other side needs.
                 if !editor
@@ -594,7 +619,27 @@ impl Nokkvi {
                 && self.square_side_may_hide(kept_node)
                 && length - PANE_SPACING - kept < self.square_neighbour_room(other, *axis, editor)
         });
-        let first = if let Some((first_hidden, _)) = hidden {
+        // A Player Bar pane steps aside for the lifted bar (Over the Cover)
+        // the way a square without room does.
+        let bar_aside = (!editor)
+            .then(|| {
+                let aside = |side: &pane_grid::Node| match side {
+                    pane_grid::Node::Pane(pane) if self.bar_pane_steps_aside(*pane) => Some(*pane),
+                    pane_grid::Node::Pane(_) | pane_grid::Node::Split { .. } => None,
+                };
+                aside(a)
+                    .map(|pane| (true, pane))
+                    .or_else(|| aside(b).map(|pane| (false, pane)))
+            })
+            .flatten();
+        let first = if let Some((first_aside, pane)) = bar_aside {
+            out.collapsed.push(pane);
+            if first_aside {
+                0.0
+            } else {
+                length - PANE_SPACING
+            }
+        } else if let Some((first_hidden, _)) = hidden {
             // No room for the square beside its neighbour: it steps aside
             // and the neighbour has the split.
             if let pane_grid::Node::Pane(pane) = if first_hidden { a } else { b }.as_ref() {
@@ -718,6 +763,27 @@ impl Nokkvi {
                 ..
             } => {
                 let lock = self.layout.fixed.get(id).copied();
+                // A Player Bar pane stepping aside for the lifted bar asks
+                // for nothing but its split's gap, which is still laid out
+                // (`node_min_size`).
+                if !editor {
+                    let aside = |side: &pane_grid::Node| matches!(side, pane_grid::Node::Pane(pane) if self.bar_pane_steps_aside(*pane));
+                    let rest = if aside(a) {
+                        Some(b)
+                    } else if aside(b) {
+                        Some(a)
+                    } else {
+                        None
+                    };
+                    if let Some(rest) = rest {
+                        let room = self.square_neighbour_room(rest, axis, editor);
+                        return if *split_axis == axis {
+                            room + PANE_SPACING
+                        } else {
+                            room
+                        };
+                    }
+                }
                 // A square side of its own that may step aside asks for
                 // nothing here either (`node_min_size`).
                 if !editor
@@ -961,7 +1027,10 @@ impl Nokkvi {
     /// says (their strip row stays along the window's top edge).
     pub(crate) fn chrome_movable(&self, chrome: Chrome) -> bool {
         match chrome {
-            Chrome::PlayerBar => true,
+            // Kept and ignored while the bar is lifted over a cover (Over
+            // the Cover): it has no dock to move, like the top bar a
+            // Navigation pane replaces.
+            Chrome::PlayerBar => !self.grid_bar_lifted(),
             // The grid's own answer: a top bar a Navigation pane replaces is
             // no bar to move, drawn right now or not.
             Chrome::NavBar => self.grid_nav_layout() == NavLayout::Top,
@@ -970,9 +1039,11 @@ impl Nokkvi {
 
     /// Height of a bar: the player bar with the strip it carries, or the
     /// chrome above the page (the top nav bar and the strip row under it).
+    /// The room it takes: a player bar lifted over a cover takes none
+    /// (`player_bar_reserve`).
     pub(crate) fn chrome_height(chrome: Chrome) -> f32 {
         match chrome {
-            Chrome::PlayerBar => player_bar_height(),
+            Chrome::PlayerBar => crate::widgets::player_bar::player_bar_reserve(),
             Chrome::NavBar => top_chrome_height(),
         }
     }
@@ -1004,7 +1075,13 @@ impl Nokkvi {
             };
             return nav + strip;
         }
-        let height = Self::chrome_height(chrome);
+        // A bar lifted over a cover takes no room from the grid. Measured
+        // from the layout's structure (`grid_bar_lifted`), never from where
+        // the bar is drawn right now.
+        if self.grid_bar_lifted() {
+            return 0.0;
+        }
+        let height = crate::widgets::player_bar::docked_player_bar_height();
         let strip = if !self.layout.has(PanelKind::MetadataStrip) || theme::strip_in_pane() {
             0.0
         } else {
@@ -1168,7 +1245,9 @@ impl Nokkvi {
         let nav = self.sync_nav_host();
         let strip = self.sync_strip_host();
         let seek = self.sync_seek_host();
-        nav || strip || seek
+        // Last: whether the panes fit reads the strip's and seek bar's hosts.
+        let bar = self.sync_bar_host();
+        nav || strip || seek || bar
     }
 
     /// Put the panes back as `saved` held them (an edit taken back, a fit
@@ -1176,16 +1255,18 @@ impl Nokkvi {
     /// hosts as they are now told to the bars.
     fn restore_layout(&mut self, saved: crate::state::LayoutState) {
         // The app's own records of what it drew are not the layout's.
-        let (strip, seek, nav) = (
+        let (strip, seek, nav, bar) = (
             self.layout.strip_drawn,
             self.layout.seek_drawn,
             self.layout.nav_drawn,
+            self.layout.bar_lifted,
         );
         let shown = self.layout.shown.take();
         self.layout = saved;
         self.layout.strip_drawn = strip;
         self.layout.seek_drawn = seek;
         self.layout.nav_drawn = nav;
+        self.layout.bar_lifted = bar;
         self.layout.shown = shown;
         self.sync_pane_hosts();
     }
@@ -1216,6 +1297,14 @@ impl Nokkvi {
                 .pane_of(kind)
                 .map_or(home, |pane| ChromePlace::Pane(pane, edge)),
         }
+    }
+
+    /// Whether a bar or the sidebar is docked on `pane` while the grid is
+    /// drawn.
+    pub(crate) fn pane_carries_chrome(&self, pane: Pane) -> bool {
+        Chrome::ALL.into_iter().any(|chrome| {
+            matches!(self.grid_chrome_place(chrome), ChromePlace::Pane(on, _) if on == pane)
+        }) || self.pane_side_nav(pane).is_some()
     }
 
     /// Height of the handle `chrome` carries above it while the pane grid is
@@ -1310,6 +1399,21 @@ impl Nokkvi {
         if self.screen != crate::Screen::Home || self.theater.active {
             return home;
         }
+        if chrome == Chrome::PlayerBar {
+            // Lifted over a cover: at home with no height
+            // (`player_bar_reserve`), drawn in its own layer.
+            if self.bar_lift_eligible() {
+                return home;
+            }
+            // Its dock is kept and ignored while the grid would lift it;
+            // where the panes are not drawn a window-edge dock holds again.
+            if self.grid_bar_lifted() {
+                return match self.layout.chrome.of(chrome) {
+                    ChromeDock::Window(edge) if !self.layout_active() => ChromePlace::Window(edge),
+                    ChromeDock::Window(_) | ChromeDock::Default | ChromeDock::Pane(..) => home,
+                };
+            }
+        }
         match self.grid_chrome_place(chrome) {
             ChromePlace::Pane(..) | ChromePlace::Panel(_) if !self.layout_active() => home,
             place @ (ChromePlace::Window(_) | ChromePlace::Pane(..) | ChromePlace::Panel(_)) => {
@@ -1386,33 +1490,15 @@ impl Nokkvi {
         };
         if let ChromePlace::Panel(pane) = place {
             // The pane's own panel: across its body, centred in its height.
-            let origin = self.layout_grid_origin();
-            let region = self
-                .layout
-                .regions(self.layout_grid_size())
-                .get(&pane)
-                .copied()
-                .unwrap_or_default();
-            let width = self.pane_body_width(pane, &region);
-            let left = match self.pane_side_nav(pane) {
-                Some(SideEdge::Left) => region.width - width,
-                Some(SideEdge::Right) | None => 0.0,
-            };
-            let body_top = origin.y
-                + region.y
-                + self.pane_title_height()
-                + self.pane_tabs_height(pane)
-                + self.grid_pane_chrome(pane, ChromeEdge::Top);
+            let body = self.pane_body_rect(pane);
             // Drawn as large as the pane has room for (`pane_scale`).
-            let body_height = self.pane_body_height(pane, &region);
             let height =
-                Self::chrome_height(chrome) * Self::panel_scale(chrome, width, body_height);
-            let spare = (body_height - height).max(0.0);
+                Self::chrome_height(chrome) * Self::panel_scale(chrome, body.width, body.height);
+            let spare = (body.height - height).max(0.0);
             return Rectangle {
-                x: origin.x + region.x + left,
-                y: body_top + spare / 2.0,
-                width,
+                y: body.y + spare / 2.0,
                 height,
+                ..body
             };
         }
         let (x, width, top, bottom) = match place {
@@ -1457,6 +1543,35 @@ impl Nokkvi {
             y,
             width,
             height,
+        }
+    }
+
+    /// The window rectangle of `pane`'s body, where its panel is drawn: its
+    /// region less the editor's title bar, its strip of tabs and the bars
+    /// and sidebar docked on it.
+    pub(crate) fn pane_body_rect(&self, pane: Pane) -> Rectangle {
+        let origin = self.layout_grid_origin();
+        let region = self
+            .layout
+            .regions(self.layout_grid_size())
+            .get(&pane)
+            .copied()
+            .unwrap_or_default();
+        let width = self.pane_body_width(pane, &region);
+        let left = match self.pane_side_nav(pane) {
+            Some(SideEdge::Left) => region.width - width,
+            Some(SideEdge::Right) | None => 0.0,
+        };
+        let body_top = origin.y
+            + region.y
+            + self.pane_title_height()
+            + self.pane_tabs_height(pane)
+            + self.grid_pane_chrome(pane, ChromeEdge::Top);
+        Rectangle {
+            x: origin.x + region.x + left,
+            y: body_top,
+            width,
+            height: self.pane_body_height(pane, &region),
         }
     }
 
@@ -1579,7 +1694,7 @@ impl Nokkvi {
     /// Height of the two bars together, which the slot-list arithmetic
     /// subtracts from a page's height itself, wherever they are docked.
     fn docked_chrome_height() -> f32 {
-        top_chrome_height() + player_bar_height()
+        top_chrome_height() + crate::widgets::player_bar::player_bar_reserve()
     }
 
     /// The pane grid's size: the content area between the bars docked along
@@ -2417,6 +2532,17 @@ impl Nokkvi {
                 {
                     return Task::none();
                 }
+                // Nor beside a Player Bar pane stepping aside for the lifted
+                // bar (Over the Cover): it moves nothing now, and a saved
+                // drag would bring the pane back at that share.
+                if self.layout.collapsed.iter().any(|&pane| {
+                    self.bar_pane_steps_aside(pane)
+                        && self
+                            .pane_parent_split(pane)
+                            .is_some_and(|(split, ..)| split == event.split)
+                }) {
+                    return Task::none();
+                }
                 // Where the user put the divider is the split's intent; the
                 // panes' minimums hold it back where it would squeeze one
                 // (`fit_panes`), so it stops at the limit and no further.
@@ -2790,6 +2916,7 @@ impl Nokkvi {
                 self.handle_set_pane_setting(setting, value)
             }
             LayoutMessage::ResetPaneSettings(panel) => self.handle_reset_pane_settings(panel),
+            LayoutMessage::ResetCoverCardSettings => self.handle_reset_cover_card_settings(),
             LayoutMessage::ChromeGrabbed(chrome) => {
                 if self.chrome_handles_shown() && self.chrome_movable(chrome) {
                     self.layout.carrying = Some(Carried::Bar(chrome));
@@ -3859,17 +3986,20 @@ impl Nokkvi {
         // too (Settings, Theater Mode, the window's size), and the metadata
         // strip and the seek bar go back to their bar with them: the bars
         // change height.
-        if self.sync_pane_hosts() {
-            self.resync_slot_counts();
-        }
+        // The counts are read after the fit below, which sizes the panes for
+        // the bars' new heights (a Player Bar pane steps aside or back with
+        // Over the Cover): read before it, they held for one message.
+        let hosts_changed = self.sync_pane_hosts();
+        // A new song or station, a play, a pause or a mode brings the lifted
+        // player bar up, whichever route changed it.
+        self.note_bar_changes();
         // The grid's size changes by routes all over the app (the window, a
         // strip or nav setting, the editor): keep every pane at its minimum.
         // A fit can take a square Browsing Art pane off screen or bring it back,
-        // and the views' own artwork columns with it: the slot counts were
-        // read before this ran.
+        // and the views' own artwork columns with it.
         let art_pane = self.artwork_pane_on_screen();
         self.fit_panes();
-        if art_pane != self.artwork_pane_on_screen() {
+        if hosts_changed || art_pane != self.artwork_pane_on_screen() {
             self.resync_slot_counts();
         }
         if (self.layout.dragging.is_some() || self.layout.carrying.is_some())

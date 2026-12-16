@@ -13,8 +13,8 @@ use crate::{
     Nokkvi,
     app_message::Message,
     state::{
-        AMBIENT_IDLE_AFTER, AMBIENT_INPUT_REARM, ChromeMotion, TICK_IDLE, TICK_LIVELY,
-        TICK_LIVELY_HOLD, VISUALIZER_SETTLE,
+        AMBIENT_IDLE_AFTER, AMBIENT_INPUT_REARM, TICK_IDLE, TICK_LIVELY, TICK_LIVELY_HOLD,
+        TransientChrome, VISUALIZER_SETTLE,
     },
 };
 
@@ -23,6 +23,7 @@ use crate::{
 pub(crate) fn handle_frame_tick(app: &mut Nokkvi, now: Instant) -> Task<Message> {
     app.stamp_transport(now);
     crate::update::theater::tick(app, now);
+    crate::update::bar_over_cover::tick(app, now);
     // The Harbour Trawl scene's sea is procedural (a pure function of a phase
     // this step advances), so it is independent of the visualizer mode, the
     // `lines.boat` toggle, AND the audio-pause freeze: the scene keeps
@@ -127,7 +128,8 @@ impl Nokkvi {
     /// and the transport ran within its settle window (its shaders animate on
     /// their own clock, so a paused or stopped visualizer freezes once the
     /// bars have fallen), Theater Mode's chrome slides or is due to flip, the
-    /// Harbour scene shows with the music playing or a present user (its sea
+    /// lifted player bar or Now Playing card slides or is due to flip, the
+    /// card's ground fades in, the Harbour scene shows with the music playing or a present user (its sea
     /// breathes while paused, until the window loses focus or sits a minute
     /// without input), a lyrics glide or dissolve is in flight, or the lyrics
     /// column has a jump still to land (a paused seek). Everything else
@@ -142,8 +144,8 @@ impl Nokkvi {
 
     /// Which frame source the subscription runs (`subscription()`): the
     /// display's own frames for anything that tracks the music or the hand
-    /// (a visualizer, the lyric clock, Theater Mode, a lyrics glide, a Cover
-    /// Beat swell), or a [`AMBIENT_FRAME`] timer when the Harbour scene is
+    /// (a visualizer, the lyric clock, Theater Mode, the lifted bar or card,
+    /// a lyrics glide, a Cover Beat swell), or a [`AMBIENT_FRAME`] timer when the Harbour scene is
     /// the only thing moving. Each frame rebuilds the whole view, and the
     /// ambient sea reads the same at 60 fps on a 120 or 240 Hz display.
     pub(crate) fn frame_demand(&self) -> FrameDemand {
@@ -151,6 +153,8 @@ impl Nokkvi {
         if self.lyric_clock_running()
             || self.visualizer_settling(now)
             || self.theater_in_motion(now)
+            || self.lifted_bar_in_motion(now)
+            || self.cover_card_fading(now)
             || self.lyrics_in_motion(now)
         {
             FrameDemand::Display
@@ -265,18 +269,13 @@ impl Nokkvi {
         if !self.theater.active {
             return false;
         }
-        let chrome = self.theater.chrome;
-        let since = match chrome {
-            ChromeMotion::Shown { since, .. } | ChromeMotion::Hidden { since, .. } => since,
-        };
-        let sliding = now.saturating_duration_since(since) < super::theater::SLIDE_DURATION;
-        let flip_due = super::theater::chrome_target(
+        let target = super::theater::chrome_target(
             &self.theater,
             now,
             self.open_menu.is_some(),
             self.theater_controls(),
-        ) != chrome.is_shown();
-        sliding || flip_due
+        );
+        self.theater.in_motion(target, now)
     }
 
     /// A sheet dissolving out, a synced sheet's glide still easing toward

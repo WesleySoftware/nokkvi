@@ -145,8 +145,9 @@ pub struct ArtworkBleed {
     /// (`slot_list::top_chrome_height()`, `0.0` when neither does).
     pub top: Option<f32>,
     /// Lowered player bar: `Some(list_width)` pins the slot-list column to
-    /// `list_width` and ends it with a `player_bar_height()` band, while the
-    /// artwork column takes the rest of the row down to the bottom edge.
+    /// `list_width` and ends it with a band as tall as the bar's reserve
+    /// (`player_bar_reserve()`: 0 while Over the Cover lifts the bar), while
+    /// the artwork column takes the rest of the row down to the bottom edge.
     /// `home_view` draws the player bar over that band at the same width.
     pub bottom: Option<f32>,
 }
@@ -442,6 +443,12 @@ pub(crate) enum PanelShape {
     /// decides (Cover Pane Fit, Theater Cover Fit), whatever the artwork
     /// column's mode is (the surface is not that column).
     CoverPane(CoverPaneFit),
+    /// A cover pane at Native Shape whose backdrop stays plain whatever
+    /// Extend Cover Edges says: while a pane is held in the layout editor
+    /// (`Nokkvi::cover_pane_shape`). `pane_grid` paints its drop region
+    /// under every layer a pane opens, so with the gaps filled only the
+    /// title bar showed which side a drop would split.
+    PlainNative,
 }
 
 impl PanelShape {
@@ -463,10 +470,27 @@ impl PanelShape {
         match self {
             Self::FollowColumnMode => theme::artwork_column_mode().is_stretched().then(column_fit),
             Self::Fill => Some(column_fit()),
-            Self::CoverPane(CoverPaneFit::Native) => None,
+            Self::CoverPane(CoverPaneFit::Native) | Self::PlainNative => None,
             Self::CoverPane(CoverPaneFit::Crop) => Some(ContentFit::Cover),
             Self::CoverPane(CoverPaneFit::Stretch) => Some(ContentFit::Fill),
         }
+    }
+
+    /// Whether the cover's edges are stretched across the backdrop beside
+    /// it: a cover pane (or Theater Mode) at Native Shape with Extend Cover
+    /// Edges on (`widgets::cover_edge_fill`). The views' own columns shrink
+    /// to the square, so they have no backdrop beside it to fill, and
+    /// [`Self::PlainNative`] is the Native square drawn plain on purpose.
+    pub(crate) fn extends_edges(self) -> bool {
+        self == Self::CoverPane(CoverPaneFit::Native) && theme::cover_extend_edges()
+    }
+
+    /// Whether the panel fills the gaps beside its cover right now: it
+    /// [extends its edges](Self::extends_edges) and the square shows the
+    /// cover. MilkDrop over the cover replaces it, so its edges would
+    /// frame a preset with a picture nobody sees.
+    pub(crate) fn fills_beside_cover(self, milkdrop_over_art: bool) -> bool {
+        self.extends_edges() && !milkdrop_over_art
     }
 }
 
@@ -591,7 +615,7 @@ fn single_artwork_panel_inner<'a, Message: 'a + 'static>(
         // spans the same full (non-square) rect.
         return iced::widget::responsive(move |size| {
             let cover = cover_layer(artwork_handle, placeholder, fit, size.width, size.height);
-            compose_cover_panel(
+            let panel = compose_cover_panel(
                 cover,
                 size.width,
                 size.height,
@@ -599,7 +623,20 @@ fn single_artwork_panel_inner<'a, Message: 'a + 'static>(
                 boat,
                 lyrics,
                 lyrics_on_wheel,
+            );
+            // Nothing beside a cover that fills the field (the shape fills no
+            // gap), but the square branch's wrapper is here too, so a Cover
+            // Fit change keeps the tree's shape (the lyrics' and the
+            // visualizer's state).
+            edge_fill(
+                panel,
+                artwork_handle,
+                shape,
+                over_art.as_ref(),
+                lyrics.is_some(),
+                size,
             )
+            .boxed()
         })
         .width(Length::Fill)
         .height(Length::Fill)
@@ -609,7 +646,12 @@ fn single_artwork_panel_inner<'a, Message: 'a + 'static>(
     // Square (Auto / AlwaysNative, a Native cover pane): the cover and every
     // layer above it sit in
     // a centered `min(w, h)` square (so the lyric text matches the cover rect,
-    // not the raw column).
+    // not the raw column). A Native cover pane centres it in a field of
+    // `size` and, with Extend Cover Edges on, fills the backdrop beside it
+    // from the cover's edges. The wrapper is there either way (and in the
+    // filled branch above), with no picture when nothing is filled, so the
+    // setting, a cover arriving or a fit change never changes the tree's
+    // shape.
     iced::widget::responsive(move |size| {
         let square_size = size.width.min(size.height).max(0.0);
         let cover = cover_layer(
@@ -619,7 +661,7 @@ fn single_artwork_panel_inner<'a, Message: 'a + 'static>(
             square_size,
             square_size,
         );
-        compose_cover_panel(
+        let panel = compose_cover_panel(
             cover,
             square_size,
             square_size,
@@ -627,7 +669,16 @@ fn single_artwork_panel_inner<'a, Message: 'a + 'static>(
             boat,
             lyrics,
             lyrics_on_wheel,
+        );
+        edge_fill(
+            panel,
+            artwork_handle,
+            shape,
+            over_art.as_ref(),
+            lyrics.is_some(),
+            size,
         )
+        .boxed()
     })
     .width(Length::Shrink)
     .height(Length::Shrink)
@@ -708,8 +759,7 @@ fn compose_cover_panel<'a, Message: 'a + 'static>(
 
     use crate::widgets::{lyrics_viewport, visualizer::VisualizationMode};
 
-    let milkdrop_over_art =
-        over_art.is_some_and(|(_, mode, _)| *mode == VisualizationMode::Milkdrop);
+    let milkdrop_over_art = milkdrop_over_art(over_art);
     let scrim = || lyrics_viewport::lyrics_scrim::<Message>(w, h);
     let mut layers = stack![cover];
     if lyrics.is_some() && !milkdrop_over_art {
@@ -790,6 +840,48 @@ fn compose_cover_panel<'a, Message: 'a + 'static>(
     } else {
         panel
     }
+}
+
+/// The wrapper every panel [`single_artwork_panel_inner`] builds sits in
+/// ([`CoverEdgeFill`](crate::widgets::cover_edge_fill::CoverEdgeFill)):
+/// filling the gaps of a `size` field from the cover where `shape` asks for
+/// it and the cover shows ([`PanelShape::fills_beside_cover`]), under the
+/// lyrics scrim when `scrim` (the lyrics are drawn over the cover).
+fn edge_fill<'a, Message: 'a>(
+    panel: Element<'a, Message>,
+    artwork_handle: Option<&iced::widget::image::Handle>,
+    shape: PanelShape,
+    over_art: Option<&(
+        crate::widgets::visualizer::Visualizer,
+        crate::widgets::visualizer::VisualizationMode,
+        f32,
+    )>,
+    scrim: bool,
+    size: iced::Size,
+) -> crate::widgets::cover_edge_fill::CoverEdgeFill<Element<'a, Message>> {
+    crate::widgets::cover_edge_fill::CoverEdgeFill::new(
+        panel,
+        artwork_handle
+            .filter(|_| shape.fills_beside_cover(milkdrop_over_art(over_art)))
+            .cloned(),
+        size,
+        artwork_outer_bg(),
+    )
+    .under_scrim(scrim)
+}
+
+/// Whether MilkDrop is drawn over the cover: it replaces the cover, so the
+/// lyrics scrim moves above it and the gaps beside it take no edges.
+fn milkdrop_over_art(
+    over_art: Option<&(
+        crate::widgets::visualizer::Visualizer,
+        crate::widgets::visualizer::VisualizationMode,
+        f32,
+    )>,
+) -> bool {
+    over_art.is_some_and(|(_, mode, _)| {
+        *mode == crate::widgets::visualizer::VisualizationMode::Milkdrop
+    })
 }
 
 /// Wrap an artwork panel in its right-click menu when `entries` is non-empty;
@@ -1369,10 +1461,10 @@ where
     let spacer_height = config.bleed.top.unwrap_or(0.0);
     // The lowered player bar's band: the same `Space` treatment at the
     // bottom, last in the column so the header and list keep their tree
-    // positions when the bar moves. The slot-count chrome still counts
-    // `player_bar_height()`, so the list keeps its rows.
+    // positions when the bar moves. The slot-count chrome counts the same
+    // reserve, so the list keeps its rows.
     let bottom_band_height = if lowered_list_width.is_some() {
-        crate::widgets::player_bar::player_bar_height()
+        crate::widgets::player_bar::player_bar_reserve()
     } else {
         0.0
     };
@@ -1563,6 +1655,7 @@ mod tests {
             theme::set_artwork_column_mode(mode);
             assert_eq!(PanelShape::FollowColumnMode.fill_fit(), None);
             assert_eq!(PanelShape::CoverPane(CoverPaneFit::Native).fill_fit(), None);
+            assert_eq!(PanelShape::PlainNative.fill_fit(), None);
             assert_eq!(
                 PanelShape::CoverPane(CoverPaneFit::Crop).fill_fit(),
                 Some(ContentFit::Cover)
@@ -1581,6 +1674,93 @@ mod tests {
         );
         assert_eq!(PanelShape::CoverPane(CoverPaneFit::Native).fill_fit(), None);
         reset_atomics();
+    }
+
+    /// Only a cover at Native Shape has backdrop beside it, and only a cover
+    /// pane (or Theater Mode) has a field around its square: the views'
+    /// columns shrink to the square.
+    #[test]
+    fn only_a_native_cover_pane_extends_its_edges() {
+        let _g = lock_atomics();
+        let shipped = theme::cover_extend_edges();
+        theme::set_cover_extend_edges(true);
+        assert!(PanelShape::CoverPane(CoverPaneFit::Native).extends_edges());
+        for shape in [
+            PanelShape::CoverPane(CoverPaneFit::Crop),
+            PanelShape::CoverPane(CoverPaneFit::Stretch),
+            PanelShape::FollowColumnMode,
+            PanelShape::Fill,
+            PanelShape::PlainNative,
+        ] {
+            assert!(!shape.extends_edges(), "{shape:?}");
+        }
+        theme::set_cover_extend_edges(false);
+        assert!(!PanelShape::CoverPane(CoverPaneFit::Native).extends_edges());
+        theme::set_cover_extend_edges(shipped);
+    }
+
+    /// The panel's wrapper fills from the cover exactly where the setting
+    /// and the shape ask for it, and takes the scrim with the lyrics.
+    #[test]
+    fn the_panels_wrapper_fills_from_its_cover_only_where_asked() {
+        let _g = lock_atomics();
+        let shipped = theme::cover_extend_edges();
+        let handle = iced::widget::image::Handle::from_bytes(Vec::<u8>::new());
+        let size = iced::Size::new(300.0, 200.0);
+        let fills = |shape: PanelShape| {
+            edge_fill::<()>(
+                iced::widget::Space::new().boxed(),
+                Some(&handle),
+                shape,
+                None,
+                false,
+                size,
+            )
+            .picture()
+            .is_some()
+        };
+        theme::set_cover_extend_edges(true);
+        let native = fills(PanelShape::CoverPane(CoverPaneFit::Native));
+        let others = [
+            PanelShape::CoverPane(CoverPaneFit::Crop),
+            PanelShape::CoverPane(CoverPaneFit::Stretch),
+            PanelShape::FollowColumnMode,
+            PanelShape::Fill,
+            PanelShape::PlainNative,
+        ]
+        .map(fills);
+        theme::set_cover_extend_edges(false);
+        let off = fills(PanelShape::CoverPane(CoverPaneFit::Native));
+        theme::set_cover_extend_edges(shipped);
+        let no_cover = edge_fill::<()>(
+            iced::widget::Space::new().boxed(),
+            None,
+            PanelShape::CoverPane(CoverPaneFit::Native),
+            None,
+            true,
+            size,
+        );
+
+        assert!(native);
+        assert_eq!(others, [false; 5]);
+        assert!(!off);
+        assert!(no_cover.picture().is_none());
+        assert!(no_cover.is_under_scrim());
+    }
+
+    /// MilkDrop over the cover replaces it: the gaps beside it take no edges
+    /// of a picture nobody sees. Every other layer leaves the cover showing.
+    #[test]
+    fn milkdrop_over_the_cover_leaves_the_gaps_plain() {
+        let _g = lock_atomics();
+        let shipped = theme::cover_extend_edges();
+        theme::set_cover_extend_edges(true);
+        let native = PanelShape::CoverPane(CoverPaneFit::Native);
+        let fills = native.fills_beside_cover(false);
+        let under_milkdrop = native.fills_beside_cover(true);
+        theme::set_cover_extend_edges(shipped);
+        assert!(fills);
+        assert!(!under_milkdrop);
     }
 
     #[test]
