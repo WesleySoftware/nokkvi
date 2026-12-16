@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 - Searching or reloading Genres and Playlists no longer asks the server again for every row's cover grid.
 - LED Segment Height is a percentage of the bar height, so LED bars keep their look when the window is resized or fullscreened.
 - A custom LED Segment Height set in pixels goes back to the 2% default.
+- Albums, Artists and Songs fill in as the first page arrives chunk by chunk, instead of appearing all at once.
 
 ### Fixed
 
@@ -66,6 +67,7 @@ All notable changes to this project will be documented in this file.
 - Opening the library browser over a narrow queue pane fetches the playing song's lyrics and full-size cover.
 - Playing or adding an artist reports an error when the server fails one of its albums, instead of silently leaving that album out.
 - Playing an artist with two albums of the same name plays each album through instead of alternating their tracks.
+- A genre's or playlist's cover grid shows the row's current albums after the row changes, not a stale set from before.
 - An output chosen for nokkvi in pavucontrol stays after a restart or a bit-perfect rate change instead of falling back to the default.
 - Mixers such as pavucontrol list nokkvi by name with its icon, instead of only the playing song's title.
 - Settings rows with half-percent steps, such as Scope's Line Thickness, show 1.5% instead of rounding to a whole percent.
